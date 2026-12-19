@@ -102,6 +102,7 @@ header {
 
 .video-heading-actions { display: flex; align-items: center; gap: 8px; }
 .screen-share-button.is-sharing { border-color: rgba(248, 113, 113, 0.38); background: rgba(127, 29, 29, 0.28); color: #fecdd3; }
+.screen-share-settings-button { width: 38px; padding: 0; font-size: 1rem; }
 
 .room-brand-badge {
     display: flex;
@@ -145,6 +146,29 @@ header {
 }
 
 .room-share-button:disabled { opacity: 0.5; cursor: wait; }
+
+.room-share-toast {
+    position: fixed;
+    z-index: 30;
+    top: max(16px, env(safe-area-inset-top));
+    left: 50%;
+    width: max-content;
+    max-width: calc(100% - 32px);
+    margin: 0;
+    padding: 11px 16px;
+    transform: translateX(-50%);
+    border: 1px solid rgba(74, 222, 128, 0.35);
+    border-radius: 11px;
+    background: rgba(17, 37, 28, 0.97);
+    color: #bbf7d0;
+    font-size: 0.84rem;
+    font-weight: 650;
+    text-align: center;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.38);
+    pointer-events: none;
+}
+
+.room-share-toast:empty { display: none; }
 
 .nav-item:hover {
     border-color: var(--border);
@@ -638,9 +662,21 @@ main {
     font-size: 0.86rem;
 }
 
+.share-setting-select {
+    min-height: 42px;
+    padding: 0 12px;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: #100d18;
+    color: #f5f2fa;
+    font: inherit;
+    font-size: 0.86rem;
+}
+
 .settings-close:focus-visible,
 .settings-done:focus-visible,
 #chat-spacing:focus-visible,
+.share-setting-select:focus-visible,
 .font-size-control input:focus-visible {
     outline: 2px solid #c084fc;
     outline-offset: 3px;
@@ -1071,6 +1107,7 @@ main {
     }
 
     .video-heading-actions { width: 100%; justify-content: flex-end; gap: 5px; }
+    .screen-share-settings-button { width: 34px; padding: 0; }
 
     .room-brand-mark {
         width: 30px;

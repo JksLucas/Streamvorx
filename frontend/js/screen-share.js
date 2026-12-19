@@ -1,9 +1,59 @@
 const screenShareButton = document.getElementById('screen-share-button');
+const screenShareSettingsButton = document.getElementById('screen-share-settings-button');
+const screenShareSettingsDialog = document.getElementById('screen-share-settings-dialog');
+const screenShareQualitySelect = document.getElementById('screen-share-quality');
+const screenShareFpsSelect = document.getElementById('screen-share-fps');
+const screenShareSettingsStatus = document.getElementById('screen-share-settings-status');
 const screenShareVideo = document.getElementById('screen-share-video');
 const screenShareCaption = document.getElementById('screen-share-caption');
 const screenShareShell = document.getElementById('player-shell');
 const screenShareRoom = window.streamvorxRoom;
 const screenSharePeers = new Map();
+const screenSharePreferencesKey = 'streamvorx:screen-share-settings';
+const screenQualities = {
+    '720': { width: 1280, height: 720 },
+    '1080': { width: 1920, height: 1080 },
+    '1440': { width: 2560, height: 1440 },
+};
+
+function readScreenSharePreferences() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(screenSharePreferencesKey) || '{}');
+        return {
+            quality: ['source', ...Object.keys(screenQualities)].includes(String(saved.quality)) ? String(saved.quality) : '1080',
+            fps: [15, 24, 30, 60].includes(Number(saved.fps)) ? Number(saved.fps) : 30,
+        };
+    } catch {
+        return { quality: '1080', fps: 30 };
+    }
+}
+
+let screenSharePreferences = readScreenSharePreferences();
+let screenShareSettingsQueue = Promise.resolve();
+screenShareQualitySelect.value = screenSharePreferences.quality;
+screenShareFpsSelect.value = String(screenSharePreferences.fps);
+
+function getScreenShareConstraints(preferences = screenSharePreferences) {
+    const constraints = { frameRate: { ideal: preferences.fps, max: preferences.fps } };
+    const quality = screenQualities[preferences.quality];
+    if (quality) {
+        constraints.width = { ideal: quality.width, max: quality.width };
+        constraints.height = { ideal: quality.height, max: quality.height };
+    }
+    return constraints;
+}
+
+function saveScreenSharePreferences(preferences) {
+    screenSharePreferences = preferences;
+    localStorage.setItem(screenSharePreferencesKey, JSON.stringify(preferences));
+}
+
+function showActualScreenSettings(track, prefix = 'Configuração atual') {
+    const actual = track?.getSettings?.() || {};
+    const dimensions = actual.width && actual.height ? `${actual.width}×${actual.height}` : 'resolução automática';
+    const fps = actual.frameRate ? `${Math.round(actual.frameRate)} FPS` : `${screenSharePreferences.fps} FPS máx.`;
+    screenShareSettingsStatus.textContent = `${prefix}: ${dimensions}, ${fps}. O navegador pode limitar esses valores.`;
+}
 
 let localScreenStream = null;
 let activeSharerSocketId = null;
@@ -24,6 +74,7 @@ function updateScreenShareView(stream, name) {
 }
 
 function updateScreenShareButton() {
+    screenShareSettingsButton.disabled = !canShareScreen();
     if (isLocalScreenShare) {
         screenShareButton.disabled = false;
         screenShareButton.textContent = 'Parar compartilhamento';
@@ -120,6 +171,13 @@ async function startLocalScreenShare() {
     let stream;
     try {
         stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+        const track = stream.getVideoTracks()[0];
+        try {
+            await track?.applyConstraints?.(getScreenShareConstraints());
+            showActualScreenSettings(track, 'Transmitindo');
+        } catch {
+            screenShareSettingsStatus.textContent = 'A tela foi selecionada, mas o navegador não aceitou os limites escolhidos. A transmissão seguirá com os valores disponíveis.';
+        }
         screenShareRoom.socket.timeout(8000).emit('screen-share:start', {}, async (timeoutError, response) => {
             if (timeoutError || !response?.ok) {
                 stream.getTracks().forEach((track) => track.stop());
@@ -157,6 +215,43 @@ screenShareButton.addEventListener('click', () => {
     if (isLocalScreenShare) stopLocalScreenShare();
     else startLocalScreenShare();
 });
+
+screenShareSettingsButton.addEventListener('click', () => {
+    if (!canShareScreen()) return;
+    const currentTrack = localScreenStream?.getVideoTracks()[0];
+    if (currentTrack) showActualScreenSettings(currentTrack, 'Transmitindo');
+    screenShareSettingsDialog.showModal();
+});
+
+function changeScreenSharePreferences() {
+    const nextPreferences = {
+        quality: screenShareQualitySelect.value,
+        fps: Number(screenShareFpsSelect.value),
+    };
+    const track = localScreenStream?.getVideoTracks()[0];
+
+    if (!track?.applyConstraints) {
+        saveScreenSharePreferences(nextPreferences);
+        screenShareSettingsStatus.textContent = 'Preferências salvas para o próximo compartilhamento.';
+        return;
+    }
+
+    screenShareSettingsStatus.textContent = 'Aplicando as configurações à transmissão…';
+    screenShareSettingsQueue = screenShareSettingsQueue.then(async () => {
+        try {
+            await track.applyConstraints(getScreenShareConstraints(nextPreferences));
+            saveScreenSharePreferences(nextPreferences);
+            showActualScreenSettings(track, 'Configuração aplicada');
+        } catch {
+            screenShareQualitySelect.value = screenSharePreferences.quality;
+            screenShareFpsSelect.value = String(screenSharePreferences.fps);
+            screenShareSettingsStatus.textContent = 'O navegador não aceitou esses valores. Mantive as configurações anteriores.';
+        }
+    });
+}
+
+screenShareQualitySelect.addEventListener('change', changeScreenSharePreferences);
+screenShareFpsSelect.addEventListener('change', changeScreenSharePreferences);
 
 screenShareRoom.socket.on('screen-share:started', ({ ownerSocketId, ownerName }) => {
     activeSharerSocketId = ownerSocketId;

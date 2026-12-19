@@ -12,7 +12,7 @@
 
 <body>
 
-    <p class="visually-hidden" id="room-share-status" role="status" aria-live="polite"></p>
+    <p class="room-share-toast" id="room-share-status" role="status" aria-live="polite"></p>
 
     <p id="room-status" class="room-status" role="status" aria-live="polite" hidden></p>
 
@@ -105,6 +105,7 @@
                 </div>
                 <div class="video-heading-actions">
                     <button class="room-share-button screen-share-button" id="screen-share-button" type="button" aria-pressed="false">Compartilhar tela</button>
+                    <button class="room-share-button screen-share-settings-button" id="screen-share-settings-button" type="button" aria-label="Configurações do compartilhamento de tela" aria-haspopup="dialog" aria-controls="screen-share-settings-dialog" title="Qualidade e FPS">⚙</button>
                     <button class="room-share-button" id="share-room-button" type="button" disabled>Compartilhar sala</button>
                 </div>
             </div>
@@ -179,6 +180,49 @@
                 <input id="everyone-can-control" type="checkbox">
             </label>
 
+            <div class="settings-footer">
+                <button class="settings-done" type="submit">Concluir</button>
+            </div>
+        </form>
+    </dialog>
+
+    <dialog class="settings-dialog" id="screen-share-settings-dialog" aria-labelledby="screen-share-settings-title">
+        <form method="dialog" class="settings-form">
+            <div class="settings-header">
+                <div>
+                    <p class="settings-eyebrow">TRANSMISSÃO</p>
+                    <h2 id="screen-share-settings-title">Compartilhamento de tela</h2>
+                </div>
+                <button class="settings-close" type="submit" aria-label="Fechar configurações">×</button>
+            </div>
+
+            <label class="setting-control" for="screen-share-quality">
+                <span class="setting-copy">
+                    <span class="setting-name">Qualidade</span>
+                    <span class="setting-description">Limite de resolução do vídeo compartilhado.</span>
+                </span>
+                <select class="share-setting-select" id="screen-share-quality">
+                    <option value="source">Origem da tela</option>
+                    <option value="720">HD · 720p</option>
+                    <option value="1080" selected>Full HD · 1080p</option>
+                    <option value="1440">QHD · 1440p</option>
+                </select>
+            </label>
+
+            <label class="setting-control" for="screen-share-fps">
+                <span class="setting-copy">
+                    <span class="setting-name">Quadros por segundo</span>
+                    <span class="setting-description">FPS maior deixa movimentos mais fluidos e pode usar mais rede.</span>
+                </span>
+                <select class="share-setting-select" id="screen-share-fps">
+                    <option value="15">15 FPS</option>
+                    <option value="24">24 FPS</option>
+                    <option value="30" selected>30 FPS</option>
+                    <option value="60">60 FPS</option>
+                </select>
+            </label>
+
+            <p class="setting-description" id="screen-share-settings-status" role="status" aria-live="polite">As preferências são aplicadas ao iniciar a transmissão. O navegador pode limitar a resolução e o FPS.</p>
             <div class="settings-footer">
                 <button class="settings-done" type="submit">Concluir</button>
             </div>

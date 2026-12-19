@@ -13,6 +13,7 @@ const uploadStatus = document.getElementById('upload-status');
 const uploadControl = document.querySelector('.upload-control');
 
 const roomContext = window.streamvorxRoom;
+let roomShareToastTimer;
 const inviteUrl = new URL('../salas/index.html', window.location.href);
 inviteUrl.searchParams.set('code', roomContext.roomId);
 roomShareLink.value = inviteUrl.href;
@@ -39,9 +40,19 @@ ownerTabs.forEach((tab, index) => {
 });
 
 async function copyInvite(statusElement) {
+    const showCopyResult = (copied) => {
+        statusElement.textContent = copied ? 'Link copiado com sucesso!' : 'Não foi possível copiar o link.';
+        if (statusElement === roomShareStatus) {
+            clearTimeout(roomShareToastTimer);
+            roomShareToastTimer = window.setTimeout(() => {
+                roomShareStatus.textContent = '';
+            }, 3000);
+        }
+    };
+
     try {
         await navigator.clipboard.writeText(roomShareLink.value);
-        statusElement.textContent = 'Link de convite copiado.';
+        showCopyResult(true);
     } catch {
         const temporaryInput = document.createElement('textarea');
         temporaryInput.value = roomShareLink.value;
@@ -52,7 +63,7 @@ async function copyInvite(statusElement) {
         temporaryInput.select();
         const copied = document.execCommand('copy');
         temporaryInput.remove();
-        statusElement.textContent = copied ? 'Link de convite copiado.' : 'Não foi possível copiar o link.';
+        showCopyResult(copied);
     }
 }
 
