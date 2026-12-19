@@ -677,6 +677,7 @@ main {
 .settings-done:focus-visible,
 #chat-spacing:focus-visible,
 .share-setting-select:focus-visible,
+.setting-toggle input:focus-visible,
 .font-size-control input:focus-visible {
     outline: 2px solid #c084fc;
     outline-offset: 3px;
@@ -777,6 +778,36 @@ main {
 }
 #screen-share-caption[hidden] { display: none; }
 .player-shell.screen-sharing-active .video-controls { display: none; }
+
+#screen-share-overlay-actions {
+    position: absolute;
+    z-index: 5;
+    top: 12px;
+    right: 12px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+}
+
+#screen-share-overlay-actions[hidden],
+#screen-share-audio-button[hidden] { display: none; }
+
+.screen-overlay-button {
+    min-height: 44px;
+    padding: 0 11px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 9px;
+    background: rgba(15, 12, 21, 0.82);
+    color: #fff;
+    font: inherit;
+    font-size: 0.74rem;
+    font-weight: 650;
+    cursor: pointer;
+    backdrop-filter: blur(8px);
+}
+
+.screen-overlay-button:hover { background: rgba(126, 34, 206, 0.82); }
+.screen-overlay-button:focus-visible { outline: 2px solid #d8b4fe; outline-offset: 2px; }
 
 #player-video {
     display: block;

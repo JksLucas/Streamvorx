@@ -3,9 +3,13 @@ const screenShareSettingsButton = document.getElementById('screen-share-settings
 const screenShareSettingsDialog = document.getElementById('screen-share-settings-dialog');
 const screenShareQualitySelect = document.getElementById('screen-share-quality');
 const screenShareFpsSelect = document.getElementById('screen-share-fps');
+const screenShareAudioCheckbox = document.getElementById('screen-share-audio');
 const screenShareSettingsStatus = document.getElementById('screen-share-settings-status');
 const screenShareVideo = document.getElementById('screen-share-video');
 const screenShareCaption = document.getElementById('screen-share-caption');
+const screenShareOverlayActions = document.getElementById('screen-share-overlay-actions');
+const screenShareAudioButton = document.getElementById('screen-share-audio-button');
+const screenShareFullscreenButton = document.getElementById('screen-share-fullscreen-button');
 const screenShareShell = document.getElementById('player-shell');
 const screenShareRoom = window.streamvorxRoom;
 const screenSharePeers = new Map();
@@ -22,9 +26,10 @@ function readScreenSharePreferences() {
         return {
             quality: ['source', ...Object.keys(screenQualities)].includes(String(saved.quality)) ? String(saved.quality) : '1080',
             fps: [15, 24, 30, 60].includes(Number(saved.fps)) ? Number(saved.fps) : 30,
+            audio: saved.audio === true,
         };
     } catch {
-        return { quality: '1080', fps: 30 };
+        return { quality: '1080', fps: 30, audio: false };
     }
 }
 
@@ -32,6 +37,7 @@ let screenSharePreferences = readScreenSharePreferences();
 let screenShareSettingsQueue = Promise.resolve();
 screenShareQualitySelect.value = screenSharePreferences.quality;
 screenShareFpsSelect.value = String(screenSharePreferences.fps);
+screenShareAudioCheckbox.checked = screenSharePreferences.audio;
 
 function getScreenShareConstraints(preferences = screenSharePreferences) {
     const constraints = { frameRate: { ideal: preferences.fps, max: preferences.fps } };
@@ -45,7 +51,7 @@ function getScreenShareConstraints(preferences = screenSharePreferences) {
 
 function saveScreenSharePreferences(preferences) {
     screenSharePreferences = preferences;
-    localStorage.setItem(screenSharePreferencesKey, JSON.stringify(preferences));
+    try { localStorage.setItem(screenSharePreferencesKey, JSON.stringify(preferences)); } catch {}
 }
 
 function showActualScreenSettings(track, prefix = 'Configuração atual') {
@@ -59,6 +65,7 @@ let localScreenStream = null;
 let activeSharerSocketId = null;
 let activeSharerName = '';
 let isLocalScreenShare = false;
+let remoteScreenAudioEnabled = false;
 
 function canShareScreen() {
     return ['owner', 'moderator'].includes(screenShareRoom.getRole());
@@ -67,8 +74,13 @@ function canShareScreen() {
 function updateScreenShareView(stream, name) {
     screenShareVideo.srcObject = stream;
     screenShareVideo.hidden = !stream;
+    screenShareVideo.muted = isLocalScreenShare || !remoteScreenAudioEnabled;
     screenShareCaption.hidden = !stream;
     screenShareCaption.textContent = stream ? `${name} está compartilhando a tela` : '';
+    screenShareOverlayActions.hidden = !stream;
+    screenShareAudioButton.hidden = !stream || isLocalScreenShare || !stream.getAudioTracks().length;
+    screenShareAudioButton.textContent = remoteScreenAudioEnabled ? 'Silenciar som' : 'Ativar som';
+    screenShareAudioButton.setAttribute('aria-label', remoteScreenAudioEnabled ? 'Silenciar tela compartilhada' : 'Ativar som da tela compartilhada');
     screenShareShell.classList.toggle('screen-sharing-active', !!stream);
     if (stream) screenShareVideo.play().catch(() => {});
 }
@@ -149,6 +161,7 @@ async function stopLocalScreenShare(notifyServer = true) {
     localScreenStream = null;
     activeSharerSocketId = null;
     activeSharerName = '';
+    remoteScreenAudioEnabled = false;
     screenSharePeers.forEach(({ connection }) => connection.close());
     screenSharePeers.clear();
     updateScreenShareView(null, '');
@@ -160,9 +173,14 @@ async function startLocalScreenShare() {
         updateScreenShareButton();
         return;
     }
-    if (!window.isSecureContext || !navigator.mediaDevices?.getDisplayMedia) {
+    if (!window.isSecureContext) {
         screenShareCaption.hidden = false;
         screenShareCaption.textContent = 'O compartilhamento de tela precisa de uma página HTTPS.';
+        return;
+    }
+    if (!navigator.mediaDevices?.getDisplayMedia) {
+        screenShareCaption.hidden = false;
+        screenShareCaption.textContent = 'Este navegador não permite compartilhar a tela por páginas web. No Android, use um navegador compatível ou um app nativo.';
         return;
     }
 
@@ -170,7 +188,10 @@ async function startLocalScreenShare() {
     screenShareButton.disabled = true;
     let stream;
     try {
-        stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+        stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: screenSharePreferences.audio });
+        if (screenSharePreferences.audio && !stream.getAudioTracks().length) {
+            screenShareSettingsStatus.textContent = 'A fonte escolhida ou o navegador não disponibilizou áudio para esta transmissão.';
+        }
         const track = stream.getVideoTracks()[0];
         try {
             await track?.applyConstraints?.(getScreenShareConstraints());
@@ -192,6 +213,7 @@ async function startLocalScreenShare() {
             activeSharerSocketId = screenShareRoom.socket.id;
             activeSharerName = screenShareRoom.name || 'Você';
             isLocalScreenShare = true;
+            remoteScreenAudioEnabled = false;
             if (screenShareShell.classList.contains('youtube-active')) window.streamvorxYouTube?.pause();
             else document.getElementById('player-video').pause();
             updateScreenShareView(localScreenStream, 'Você');
@@ -227,6 +249,7 @@ function changeScreenSharePreferences() {
     const nextPreferences = {
         quality: screenShareQualitySelect.value,
         fps: Number(screenShareFpsSelect.value),
+        audio: screenShareAudioCheckbox.checked,
     };
     const track = localScreenStream?.getVideoTracks()[0];
 
@@ -252,6 +275,60 @@ function changeScreenSharePreferences() {
 
 screenShareQualitySelect.addEventListener('change', changeScreenSharePreferences);
 screenShareFpsSelect.addEventListener('change', changeScreenSharePreferences);
+
+screenShareAudioCheckbox.addEventListener('change', () => {
+    saveScreenSharePreferences({ ...screenSharePreferences, audio: screenShareAudioCheckbox.checked });
+    screenShareSettingsStatus.textContent = localScreenStream
+        ? 'A preferência de som será usada no próximo compartilhamento.'
+        : 'Preferência de som salva para o próximo compartilhamento.';
+});
+
+screenShareAudioButton.addEventListener('click', () => {
+    remoteScreenAudioEnabled = !remoteScreenAudioEnabled;
+    screenShareVideo.muted = !remoteScreenAudioEnabled;
+    screenShareAudioButton.textContent = remoteScreenAudioEnabled ? 'Silenciar som' : 'Ativar som';
+    screenShareAudioButton.setAttribute('aria-label', remoteScreenAudioEnabled ? 'Silenciar tela compartilhada' : 'Ativar som da tela compartilhada');
+    if (remoteScreenAudioEnabled) screenShareVideo.play().catch(() => {
+        remoteScreenAudioEnabled = false;
+        screenShareVideo.muted = true;
+        screenShareAudioButton.textContent = 'Ativar som';
+    });
+});
+
+async function alternarTelaCheiaCompartilhada() {
+    try {
+        if (document.fullscreenElement === screenShareShell) {
+            await document.exitFullscreen();
+            return;
+        }
+        if (document.fullscreenElement) await document.exitFullscreen();
+        if (screenShareShell.requestFullscreen) {
+            await screenShareShell.requestFullscreen();
+            return;
+        }
+    } catch {}
+
+    if (screenShareVideo.webkitDisplayingFullscreen && screenShareVideo.webkitExitFullscreen) {
+        screenShareVideo.webkitExitFullscreen();
+    } else if (screenShareVideo.webkitEnterFullscreen) {
+        screenShareVideo.webkitEnterFullscreen();
+    } else {
+        screenShareCaption.hidden = false;
+        screenShareCaption.textContent = 'Este navegador não oferece tela cheia para a transmissão.';
+    }
+}
+
+function atualizarBotaoTelaCheiaCompartilhada() {
+    const isFullscreen = document.fullscreenElement === screenShareShell || !!screenShareVideo.webkitDisplayingFullscreen;
+    screenShareFullscreenButton.textContent = isFullscreen ? '↙' : '⛶';
+    screenShareFullscreenButton.setAttribute('aria-label', isFullscreen ? 'Sair da tela cheia' : 'Tela cheia');
+    screenShareFullscreenButton.title = isFullscreen ? 'Sair da tela cheia' : 'Tela cheia';
+}
+
+screenShareFullscreenButton.addEventListener('click', alternarTelaCheiaCompartilhada);
+document.addEventListener('fullscreenchange', atualizarBotaoTelaCheiaCompartilhada);
+screenShareVideo.addEventListener('webkitbeginfullscreen', atualizarBotaoTelaCheiaCompartilhada);
+screenShareVideo.addEventListener('webkitendfullscreen', atualizarBotaoTelaCheiaCompartilhada);
 
 screenShareRoom.socket.on('screen-share:started', ({ ownerSocketId, ownerName }) => {
     activeSharerSocketId = ownerSocketId;
@@ -309,6 +386,7 @@ screenShareRoom.socket.on('screen-share:stopped', ({ ownerSocketId }) => {
     }
     activeSharerSocketId = null;
     activeSharerName = '';
+    remoteScreenAudioEnabled = false;
     screenSharePeers.forEach(({ connection }) => connection.close());
     screenSharePeers.clear();
     updateScreenShareView(null, '');

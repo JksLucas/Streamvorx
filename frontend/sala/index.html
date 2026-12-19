@@ -114,6 +114,10 @@
                 <div id="youtube-player" aria-label="Vídeo do YouTube"></div>
                 <video id="screen-share-video" autoplay playsinline muted hidden aria-label="Tela compartilhada"></video>
                 <div id="screen-share-caption" hidden></div>
+                <div id="screen-share-overlay-actions" hidden>
+                    <button class="screen-overlay-button" id="screen-share-audio-button" type="button" aria-label="Ativar som da tela compartilhada" hidden>Ativar som</button>
+                    <button class="screen-overlay-button" id="screen-share-fullscreen-button" type="button" aria-label="Tela cheia" title="Tela cheia">⛶</button>
+                </div>
                 <div class="video-controls" aria-label="Controles do vídeo">
                     <input class="video-seek" id="video-seek" type="range" min="0" max="1000" value="0" aria-label="Progresso do vídeo" disabled>
                     <div class="video-controls-row">
@@ -220,6 +224,14 @@
                     <option value="30" selected>30 FPS</option>
                     <option value="60">60 FPS</option>
                 </select>
+            </label>
+
+            <label class="setting-control setting-toggle" for="screen-share-audio">
+                <span class="setting-copy">
+                    <span class="setting-name">Compartilhar som</span>
+                    <span class="setting-description">Envia o áudio da tela quando o navegador e a fonte selecionada permitem.</span>
+                </span>
+                <input id="screen-share-audio" type="checkbox">
             </label>
 
             <p class="setting-description" id="screen-share-settings-status" role="status" aria-live="polite">As preferências são aplicadas ao iniciar a transmissão. O navegador pode limitar a resolução e o FPS.</p>
