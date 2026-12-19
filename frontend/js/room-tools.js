@@ -327,7 +327,12 @@ async function requestUploadJson(path, options = {}) {
         headers: { 'X-Room-Token': roomContext.getToken(), ...(options.headers || {}) },
     });
     const result = await response.json().catch(() => ({}));
-    if (!response.ok || !result.ok) throw new Error(result.erro || 'O upload não foi concluído.');
+    if (!response.ok || !result.ok) {
+        const fallback = response.status === 404 && options.method === 'DELETE'
+            ? 'A rota de exclusão não está disponível. Reinicie o backend local e tente de novo.'
+            : `Não foi possível concluir a solicitação (HTTP ${response.status}).`;
+        throw new Error(result.erro || fallback);
+    }
     return result;
 }
 

@@ -120,6 +120,16 @@ function nomeArquivoArmazenado(videoUrl) {
   }
 }
 
+async function apagarArquivoFisico(filePath) {
+  try {
+    await fs.promises.rm(filePath, { force: true, maxRetries: 8, retryDelay: 250 });
+    await fs.promises.access(filePath);
+    return false;
+  } catch (error) {
+    return error.code === "ENOENT";
+  }
+}
+
 async function apagarArquivosDaSala(room) {
   const fileNames = new Set(room.uploads.map((file) => nomeArquivoArmazenado(file.videoUrl)).filter(Boolean));
   const partialPaths = [...room.uploadSessions.values()].map((session) => session.tempPath);
@@ -133,17 +143,17 @@ async function apagarArquivosDaSala(room) {
     if (error.code !== "ENOENT") console.error("Não foi possível listar uploads temporários:", error);
   }
 
-  await Promise.all(partialPaths.map((filePath) => fs.promises.rm(filePath, { force: true }).catch((error) => {
-    console.error("Não foi possível apagar upload temporário:", error);
-  })));
+  await Promise.all(partialPaths.map(async (filePath) => {
+    if (!await apagarArquivoFisico(filePath)) console.error("Não foi possível apagar upload temporário:", filePath);
+  }));
 
   const stillReferenced = (filename) => [...rooms.values()].some((otherRoom) => {
     if (nomeArquivoArmazenado(otherRoom.state.videoUrl) === filename) return true;
     return otherRoom.uploads.some((file) => nomeArquivoArmazenado(file.videoUrl) === filename);
   });
   await Promise.all([...fileNames].filter((filename) => !stillReferenced(filename)).map((filename) =>
-    fs.promises.rm(path.join(UPLOAD_DIR, filename), { force: true }).catch((error) => {
-      console.error("Não foi possível apagar vídeo da sala:", error);
+    apagarArquivoFisico(path.join(UPLOAD_DIR, filename)).then((removed) => {
+      if (!removed) console.error("Não foi possível apagar vídeo da sala:", filename);
     })
   ));
 
@@ -384,10 +394,10 @@ app.delete("/api/rooms/:roomId/video-uploads/:uploadId", async (req, res) => {
   const fileIndex = ctx.room.uploads.findIndex((file) => file.id === String(req.params.uploadId || ""));
   if (fileIndex < 0) return res.status(404).json({ ok: false, erro: "Vídeo não encontrado nesta sala." });
 
-  const [file] = ctx.room.uploads.splice(fileIndex, 1);
-  let filePath;
-  try { filePath = new URL(file.videoUrl, "http://streamvorx.local").pathname; }
-  catch { filePath = null; }
+  const file = ctx.room.uploads[fileIndex];
+  const filename = nomeArquivoArmazenado(file.videoUrl);
+  if (!filename) return res.status(500).json({ ok: false, erro: "O caminho do vídeo armazenado é inválido." });
+  const filePath = `/uploads/${filename}`;
   let currentPath;
   try { currentPath = new URL(ctx.room.state.videoUrl).pathname; }
   catch { currentPath = null; }
@@ -397,10 +407,15 @@ app.delete("/api/rooms/:roomId/video-uploads/:uploadId", async (req, res) => {
     io.to(ctx.room.id).emit("video:changed", estadoPublico(ctx.room));
   }
 
-  const stillUsed = [...rooms.values()].some((room) => room.uploads.some((uploaded) => uploaded.videoUrl === file.videoUrl));
-  if (!stillUsed && filePath?.startsWith("/uploads/")) {
-    await fs.promises.rm(path.join(UPLOAD_DIR, path.basename(filePath)), { force: true }).catch(() => {});
+  const stillUsed = [...rooms.values()].some((room) => {
+    if (room === ctx.room) return false;
+    if (nomeArquivoArmazenado(room.state.videoUrl) === filename) return true;
+    return room.uploads.some((uploaded) => nomeArquivoArmazenado(uploaded.videoUrl) === filename);
+  });
+  if (!stillUsed && !await apagarArquivoFisico(path.join(UPLOAD_DIR, filename))) {
+    return res.status(500).json({ ok: false, erro: "Não consegui apagar o arquivo do disco. Feche o player que está usando o vídeo e tente novamente." });
   }
+  ctx.room.uploads.splice(fileIndex, 1);
   emitirUploads(ctx.room);
   res.json({ ok: true });
 });
