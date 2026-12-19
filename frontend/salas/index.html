@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#0b0912">
+    <meta name="description" content="Informe seu nome e o código para entrar em uma sala Streamvorx.">
+    <link rel="stylesheet" href="../css/pages.css">
+    <title>Encontrar sala | Streamvorx</title>
+</head>
+<body>
+    <header class="site-header">
+        <nav class="site-nav" aria-label="Navegação principal">
+            <a class="brand" href="../inicio/index.html">Streamvorx</a>
+            <div class="site-links">
+                <a class="site-link" href="../inicio/index.html">Início</a>
+                <a class="site-link" href="../sobre/index.html">Sobre</a>
+                <a class="site-link active" href="../salas/index.html" aria-current="page">Salas</a>
+            </div>
+        </nav>
+    </header>
+
+    <main class="page-main join-main">
+        <section class="join-card">
+            <span class="eyebrow">ENTRE NA CONVERSA</span>
+            <h1 id="page-title">Entrar em uma sala</h1>
+            <p class="join-intro" id="page-description">Informe seu nome e o código que recebeu para entrar.</p>
+
+            <div class="room-mode-switch" role="group" aria-label="Escolher ação">
+                <button class="room-mode-button is-active" id="show-join" type="button" aria-pressed="true">Entrar</button>
+                <button class="room-mode-button" id="show-create" type="button" aria-pressed="false">Criar sala</button>
+            </div>
+
+            <form class="join-form" id="join-form">
+                <label for="join-username">Nome de usuário</label>
+                <input id="join-username" name="username" type="text" placeholder="Como podemos chamar você?" maxlength="32" autocomplete="nickname" required>
+
+                <label for="room-code">Código da sala</label>
+                <input id="room-code" name="code" type="text" placeholder="Ex.: XZX9X" maxlength="5" pattern="[A-Za-z]{3}[0-9][A-Za-z]" autocomplete="off" required>
+
+                <label class="checkbox-setting" for="join-has-password">
+                    <input id="join-has-password" type="checkbox">
+                    <span>A sala tem senha</span>
+                </label>
+                <div class="conditional-field" id="join-password-field" hidden>
+                    <label for="join-password">Senha da sala</label>
+                    <input id="join-password" name="password" type="password" placeholder="Digite a senha da sala" maxlength="10" autocomplete="current-password">
+                </div>
+
+                <button class="primary-button" type="submit">Entrar na sala <span aria-hidden="true">→</span></button>
+            </form>
+
+            <form class="join-form" id="create-form" hidden>
+                <label for="create-username">Seu nome</label>
+                <input id="create-username" name="username" type="text" placeholder="Como podemos chamar você?" maxlength="32" autocomplete="nickname" required>
+
+                <label class="checkbox-setting" for="create-has-password">
+                    <input id="create-has-password" type="checkbox">
+                    <span>Adicionar senha à sala</span>
+                </label>
+                <div class="conditional-field" id="create-password-field" hidden>
+                    <label for="create-password">Digite a senha da sala</label>
+                    <input id="create-password" type="password" placeholder="Escolha uma senha de até 10 caracteres" maxlength="10" autocomplete="new-password">
+                    <p class="password-help">Compartilhe essa senha com os convidados da sala.</p>
+                </div>
+
+                <button class="primary-button" id="create-room" type="submit">Criar sala <span aria-hidden="true">→</span></button>
+            </form>
+
+            <p class="join-status" id="join-status" role="status" aria-live="polite"></p>
+            <a class="back-link" href="../inicio/index.html">← Voltar ao início</a>
+        </section>
+    </main>
+
+    <footer class="site-footer">Streamvorx <span>•</span> Assista junto.</footer>
+    <script src="http://127.0.0.1:3000/socket.io/socket.io.js"></script>
+    <script src="../js/rooms.js"></script>
+</body>
+</html>

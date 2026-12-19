@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="stylesheet" href="../css/rooms.css">
+    <meta name="theme-color" content="#0b0912">
+    <meta name="description" content="Sala de vídeo e conversa do Streamvorx.">
+    <title>Sala | Streamvorx</title>
+</head>
+
+<body>
+
+    <p class="visually-hidden" id="room-share-status" role="status" aria-live="polite"></p>
+
+    <p id="room-status" class="room-status" role="status" aria-live="polite" hidden></p>
+
+    <main>
+        <aside class="viewer-container" aria-label="Participantes e opções da sala">
+            <section id="users-container" aria-label="Participantes">
+                <div class="users-header">
+                    <div>
+                        <p class="users-eyebrow">SUA SALA</p>
+                        <h2>Participantes</h2>
+                    </div>
+                    <span class="participant-count" id="participant-count" aria-label="0 participantes">0</span>
+                </div>
+                <p class="visually-hidden" id="role-change-status" aria-live="polite"></p>
+
+                <div class="user-roster" aria-label="Participantes por nível de acesso">
+                    <section class="user-group user-group--owner" aria-labelledby="owner-group-title">
+                        <h3 id="owner-group-title" class="user-group-title">Dono</h3>
+                        <ul class="user-list" id="owner-list"></ul>
+                    </section>
+
+                    <section class="user-group user-group--moderator" aria-labelledby="moderator-group-title">
+                        <h3 id="moderator-group-title" class="user-group-title">Moderadores</h3>
+                        <ul class="user-list" id="moderator-list">
+                        </ul>
+                    </section>
+
+                    <section class="user-group user-group--member" aria-labelledby="member-group-title">
+                        <h3 id="member-group-title" class="user-group-title">Participantes</h3>
+                        <ul class="user-list" id="participant-list">
+                        </ul>
+                    </section>
+                </div>
+
+                <section class="owner-tools" id="owner-tools" aria-labelledby="owner-tools-title" hidden>
+                    <div class="owner-tools-heading">
+                        <h3 id="owner-tools-title">Vídeo e convite</h3>
+                        <span>Dono e moderadores</span>
+                    </div>
+                    <div class="owner-tabs" role="tablist" aria-label="Compartilhar conteúdo">
+                        <button class="owner-tab is-active" id="link-tab" type="button" role="tab" aria-selected="true" aria-controls="link-panel" data-owner-tab="link-panel">Link</button>
+                        <button class="owner-tab" id="upload-tab" type="button" role="tab" aria-selected="false" aria-controls="upload-panel" data-owner-tab="upload-panel" tabindex="-1">Upload</button>
+                    </div>
+                    <div class="owner-panel" id="link-panel" role="tabpanel" aria-labelledby="link-tab">
+                        <label class="video-url-label" for="video-url-input">Link direto do vídeo</label>
+                        <div class="share-link-row">
+                            <input id="video-url-input" type="url" placeholder="https://site/video.mp4" autocomplete="url">
+                            <button class="copy-link-button" id="set-video-link" type="button" aria-label="Carregar vídeo pelo link">▶</button>
+                        </div>
+                        <p class="owner-helper" id="video-link-status" aria-live="polite">Use um link direto para um arquivo de vídeo.</p>
+                        <label class="video-url-label invite-label" for="room-share-link">Convite para a sala</label>
+                        <div class="share-link-row">
+                            <input id="room-share-link" type="text" value="" readonly>
+                            <button class="copy-link-button" id="copy-room-link" type="button" aria-label="Copiar link da sala">⧉</button>
+                        </div>
+                        <p class="owner-helper" id="share-link-status" aria-live="polite">Compartilhe o link para convidar.</p>
+                    </div>
+                    <div class="owner-panel" id="upload-panel" role="tabpanel" aria-labelledby="upload-tab" hidden>
+                        <label class="upload-control" for="room-video-upload" tabindex="0" role="button" aria-controls="room-video-upload">
+                            <span aria-hidden="true">↑</span>
+                            <span id="upload-label">Escolher vídeo</span>
+                        </label>
+                        <input class="visually-hidden" id="room-video-upload" type="file" accept="video/*">
+                        <p class="owner-helper" id="upload-status">Selecione um vídeo do seu dispositivo (máximo 500 MB).</p>
+                    </div>
+                </section>
+            </section>
+            <section id="options-container" aria-label="Opções da sala">
+                <p class="options-heading">Opções da sala</p>
+                <div class="options-actions">
+                    <button class="room-option" id="open-settings" type="button" aria-haspopup="dialog" aria-controls="settings-dialog">
+                        <span aria-hidden="true">⚙</span>
+                        <span>Configurações</span>
+                    </button>
+                    <button class="room-option room-option-logout" id="leave-room" type="button">
+                        <span aria-hidden="true">↪</span>
+                        <span>Sair da sala</span>
+                    </button>
+                </div>
+            </section>
+        </aside>
+        <section class="video-container" aria-label="Vídeo da sala">
+            <div class="video-heading">
+                <div class="room-brand-badge" aria-label="Streamvorx, assista junto">
+                    <span class="room-brand-mark" aria-hidden="true">S</span>
+                    <span class="room-brand-copy">
+                        <strong>Streamvorx</strong>
+                        <small>ASSISTA JUNTO</small>
+                    </span>
+                </div>
+                <button class="room-share-button" id="share-room-button" type="button" disabled>Compartilhar sala</button>
+            </div>
+            <div class="player-shell" id="player-shell" tabindex="0" aria-label="Player de vídeo. Pressione espaço para reproduzir ou pausar.">
+                <video id="player-video" playsinline aria-label="Vídeo da sala"></video>
+                <div class="video-controls" aria-label="Controles do vídeo">
+                    <input class="video-seek" id="video-seek" type="range" min="0" max="1000" value="0" aria-label="Progresso do vídeo" disabled>
+                    <div class="video-controls-row">
+                        <button class="video-control-button play-toggle" id="video-play-toggle" type="button" aria-label="Reproduzir" disabled>▶</button>
+                        <span class="video-time" id="video-current-time">0:00</span>
+                        <span class="video-time-separator">/</span>
+                        <span class="video-time" id="video-duration">0:00</span>
+                        <span class="video-controls-spacer"></span>
+                        <button class="video-control-button volume-toggle" id="video-mute-toggle" type="button" aria-label="Silenciar">◖</button>
+                        <input class="video-volume" id="video-volume" type="range" min="0" max="1" step="0.05" value="1" aria-label="Volume">
+                        <button class="video-control-button fullscreen-toggle" id="video-fullscreen" type="button" aria-label="Tela cheia">⛶</button>
+                    </div>
+                </div>
+            </div>
+        </section>
+        <section class="chat-container" aria-label="Chat da sala">
+            <div id="chat" role="log" aria-live="polite" aria-relevant="additions">
+                
+            </div>
+            <input id="chat-input" type="text" placeholder="Escreva uma mensagem…" aria-label="Mensagem do chat" autocomplete="off">
+        </section>
+    </main>
+
+    <dialog class="settings-dialog" id="settings-dialog" aria-labelledby="settings-title">
+        <form method="dialog" class="settings-form">
+            <div class="settings-header">
+                <div>
+                    <p class="settings-eyebrow">PERSONALIZAÇÃO</p>
+                    <h2 id="settings-title">Configurações da sala</h2>
+                </div>
+                <button class="settings-close" type="submit" aria-label="Fechar configurações">×</button>
+            </div>
+
+            <label class="setting-control" for="chat-font-size">
+                <span class="setting-copy">
+                    <span class="setting-name">Tamanho do texto</span>
+                    <span class="setting-description">Ajuste a leitura das mensagens do chat.</span>
+                </span>
+                <span class="font-size-control">
+                    <input id="chat-font-size" name="chat-font-size" type="range" min="13" max="18" step="1" value="14">
+                    <output id="chat-font-size-value" for="chat-font-size">14 px</output>
+                </span>
+            </label>
+
+            <label class="setting-control" for="chat-spacing">
+                <span class="setting-copy">
+                    <span class="setting-name">Espaçamento do chat</span>
+                    <span class="setting-description">Escolha como as mensagens ficam agrupadas.</span>
+                </span>
+                <select id="chat-spacing" name="chat-spacing">
+                    <option value="comfortable" selected>Confortável</option>
+                    <option value="compact">Compacto</option>
+                </select>
+            </label>
+
+            <label class="setting-control setting-toggle" id="playback-control-setting" for="everyone-can-control" hidden>
+                <span class="setting-copy">
+                    <span class="setting-name">Controle do vídeo</span>
+                    <span class="setting-description">Permitir que participantes controlem o player.</span>
+                </span>
+                <input id="everyone-can-control" type="checkbox">
+            </label>
+
+            <div class="settings-footer">
+                <button class="settings-done" type="submit">Concluir</button>
+            </div>
+        </form>
+    </dialog>
+
+    <footer class="footer-container">
+    </footer>
+
+    <script src="http://127.0.0.1:3000/socket.io/socket.io.js"></script>
+    <script src="../js/chat.js"></script>
+    <script src="../js/settings.js"></script>
+    <script src="../js/room-tools.js"></script>
+    <script src="../js/video-controls.js"></script>
+
+</body>
+
+</html>
