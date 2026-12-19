@@ -1,5 +1,5 @@
 const videoPlayer = document.getElementById('player-video');
-const playerShell = document.getElementById('player-shell');
+const controlsPlayerShell = document.getElementById('player-shell');
 const playToggle = document.getElementById('video-play-toggle');
 const seekBar = document.getElementById('video-seek');
 const currentTimeLabel = document.getElementById('video-current-time');
@@ -9,7 +9,12 @@ const volumeSlider = document.getElementById('video-volume');
 const fullscreenButton = document.getElementById('video-fullscreen');
 let controlsHideTimer;
 
-function youtubeAtivo() { return playerShell.classList.contains('youtube-active'); }
+function youtubeAtivo() { return controlsPlayerShell.classList.contains('youtube-active'); }
+function podeControlarPlayer() {
+    return !!window.streamvorxRoom?.canControl
+        || ['owner', 'moderator'].includes(window.streamvorxRoom?.getRole?.())
+        || !!window.streamvorxRoom?.settings?.everyoneCanControl;
+}
 function duracaoVideo() { return youtubeAtivo() ? window.streamvorxYouTube?.getDuration() || 0 : videoPlayer.duration; }
 function tempoAtualVideo() { return youtubeAtivo() ? window.streamvorxYouTube?.getCurrentTime() || 0 : videoPlayer.currentTime; }
 function videoPausado() { return youtubeAtivo() ? !window.streamvorxYouTube?.isPlaying() : videoPlayer.paused; }
@@ -23,13 +28,13 @@ function pausarVideo() {
 }
 
 function mostrarControles() {
-    playerShell.classList.remove('controls-hidden');
+    controlsPlayerShell.classList.remove('controls-hidden');
     clearTimeout(controlsHideTimer);
     if (!videoPausado()) {
         controlsHideTimer = window.setTimeout(() => {
-            const focoDeTeclado = playerShell.matches(':focus-visible') || playerShell.querySelector(':focus-visible');
+            const focoDeTeclado = controlsPlayerShell.matches(':focus-visible') || controlsPlayerShell.querySelector(':focus-visible');
             if (!videoPausado() && !focoDeTeclado) {
-                playerShell.classList.add('controls-hidden');
+                controlsPlayerShell.classList.add('controls-hidden');
             }
         }, 1500);
     }
@@ -37,13 +42,13 @@ function mostrarControles() {
 
 function manterControlesVisiveis() {
     clearTimeout(controlsHideTimer);
-    playerShell.classList.remove('controls-hidden');
+    controlsPlayerShell.classList.remove('controls-hidden');
 }
 
 function esconderControles() {
     clearTimeout(controlsHideTimer);
-    if (playerShell.matches(':focus-visible') || playerShell.querySelector(':focus-visible')) return;
-    playerShell.classList.add('controls-hidden');
+    if (controlsPlayerShell.matches(':focus-visible') || controlsPlayerShell.querySelector(':focus-visible')) return;
+    controlsPlayerShell.classList.add('controls-hidden');
 }
 
 function tempoFormatado(seconds) {
@@ -58,13 +63,12 @@ function tempoFormatado(seconds) {
 }
 
 function atualizarPermissoesPlayer() {
-    const canControl = !!window.streamvorxRoom?.canControl;
     const hasVideo = youtubeAtivo()
         ? !!window.streamvorxYouTube?.isReady()
-        : !!videoPlayer.getAttribute('src');
+        : !!(window.streamvorxRoom?.videoUrl || videoPlayer.currentSrc || videoPlayer.getAttribute('src'));
     const duration = duracaoVideo();
-    playToggle.disabled = !canControl || !hasVideo;
-    seekBar.disabled = !canControl || !Number.isFinite(duration) || duration <= 0;
+    playToggle.disabled = !podeControlarPlayer() || !hasVideo;
+    seekBar.disabled = !podeControlarPlayer() || !Number.isFinite(duration) || duration <= 0;
 }
 
 function atualizarProgresso() {
@@ -88,7 +92,7 @@ function atualizarBotaoPlay() {
 }
 
 playToggle.addEventListener('click', () => {
-    if (!window.streamvorxRoom?.canControl) return;
+    if (!podeControlarPlayer()) return;
     if (videoPausado()) reproduzirVideo();
     else pausarVideo();
 });
@@ -101,7 +105,7 @@ seekBar.addEventListener('input', () => {
 
 seekBar.addEventListener('change', () => {
     const duration = duracaoVideo();
-    if (!window.streamvorxRoom?.canControl || !Number.isFinite(duration)) return;
+    if (!podeControlarPlayer() || !Number.isFinite(duration)) return;
     const nextTime = (Number(seekBar.value) / 1000) * duration;
     if (youtubeAtivo()) window.streamvorxYouTube?.seekTo(nextTime);
     else videoPlayer.currentTime = nextTime;
@@ -152,18 +156,22 @@ muteToggle.addEventListener('click', () => {
 fullscreenButton.addEventListener('click', async () => {
     try {
         if (document.fullscreenElement) await document.exitFullscreen();
-        else await playerShell.requestFullscreen();
+        else await controlsPlayerShell.requestFullscreen();
     } catch {}
 });
 
 document.addEventListener('fullscreenchange', () => {
-    const isFullscreen = document.fullscreenElement === playerShell;
+    const isFullscreen = document.fullscreenElement === controlsPlayerShell;
     fullscreenButton.textContent = isFullscreen ? '↙' : '⛶';
     fullscreenButton.setAttribute('aria-label', isFullscreen ? 'Sair da tela cheia' : 'Tela cheia');
     fullscreenButton.title = isFullscreen ? 'Sair da tela cheia' : 'Tela cheia';
 });
 
 videoPlayer.addEventListener('loadedmetadata', atualizarProgresso);
+videoPlayer.addEventListener('loadstart', atualizarPermissoesPlayer);
+videoPlayer.addEventListener('loadeddata', atualizarPermissoesPlayer);
+videoPlayer.addEventListener('canplay', atualizarPermissoesPlayer);
+videoPlayer.addEventListener('emptied', atualizarPermissoesPlayer);
 videoPlayer.addEventListener('durationchange', atualizarProgresso);
 videoPlayer.addEventListener('timeupdate', atualizarProgresso);
 videoPlayer.addEventListener('play', atualizarBotaoPlay);
@@ -177,28 +185,28 @@ window.addEventListener('streamvorx:media-ready', () => {
 });
 window.addEventListener('streamvorx:youtube-time', atualizarProgresso);
 window.addEventListener('streamvorx:youtube-state', atualizarBotaoPlay);
-playerShell.addEventListener('pointermove', mostrarControles);
-playerShell.addEventListener('pointerdown', mostrarControles);
-playerShell.addEventListener('pointerleave', (event) => {
+controlsPlayerShell.addEventListener('pointermove', mostrarControles);
+controlsPlayerShell.addEventListener('pointerdown', mostrarControles);
+controlsPlayerShell.addEventListener('pointerleave', (event) => {
     if (event.buttons === 0) esconderControles();
 });
-playerShell.addEventListener('touchstart', mostrarControles, { passive: true });
-playerShell.addEventListener('focusin', (event) => {
+controlsPlayerShell.addEventListener('touchstart', mostrarControles, { passive: true });
+controlsPlayerShell.addEventListener('focusin', (event) => {
     if (event.target.matches(':focus-visible')) manterControlesVisiveis();
     else mostrarControles();
 });
-playerShell.addEventListener('focusout', () => {
-    if (!playerShell.matches(':focus-within')) mostrarControles();
+controlsPlayerShell.addEventListener('focusout', () => {
+    if (!controlsPlayerShell.matches(':focus-within')) mostrarControles();
 });
 
 document.addEventListener('keydown', (event) => {
     if (event.code !== 'Space' || event.repeat) return;
     const target = event.target;
     if (target.matches('input, textarea, select') || target.isContentEditable) return;
-    if (!playerShell.matches(':hover') && !playerShell.contains(document.activeElement)) return;
+    if (!controlsPlayerShell.matches(':hover') && !controlsPlayerShell.contains(document.activeElement)) return;
 
     event.preventDefault();
-    if (!window.streamvorxRoom?.canControl) return;
+    if (!podeControlarPlayer()) return;
     if (videoPausado()) reproduzirVideo();
     else pausarVideo();
 });

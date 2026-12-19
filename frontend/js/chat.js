@@ -3,12 +3,13 @@ const roomId = (roomParams.get('roomId') || roomParams.get('code') || '').trim()
 const userName = (roomParams.get('name') || roomParams.get('username') || '').trim();
 const roomTokenKey = `streamvorx:room:${roomId}`;
 const savedRoomToken = localStorage.getItem(roomTokenKey);
-const roomSocket = io("https://streamvorx.onrender.com");
+const roomSocket = io(window.STREAMVORX_SERVER_URL);
 const chatLog = document.getElementById('chat');
 const chatInput = document.getElementById('chat-input');
 const chatSendButton = document.getElementById('chat-send');
 const player = document.getElementById('player-video');
 const playerShell = document.getElementById('player-shell');
+const oneDrivePlayer = document.getElementById('onedrive-player');
 const roomStatus = document.getElementById('room-status');
 const ownerTools = document.getElementById('owner-tools');
 const playbackControlSetting = document.getElementById('playback-control-setting');
@@ -27,13 +28,32 @@ let lastVideoUrl = '';
 
 window.streamvorxRoom = {
     socket: roomSocket,
+    serverUrl: window.STREAMVORX_SERVER_URL,
     roomId,
     getToken: () => localStorage.getItem(roomTokenKey),
     getRole: () => currentRole,
+    userId: null,
+    videoUrl: null,
     settings: {},
     canControl: false,
     name: userName,
 };
+
+function isOneDriveEmbed(value) {
+    try {
+        const url = new URL(value);
+        const host = url.hostname.toLowerCase();
+        const trustedHost = host === 'onedrive.live.com' || host.endsWith('.sharepoint.com');
+        const embedPath = /\/embed(?:\.aspx)?\/?$/i.test(url.pathname)
+            || /\/_layouts\/15\/embed\.aspx$/i.test(url.pathname)
+            || url.searchParams.get('action') === 'embedview';
+        return url.protocol === 'https:' && trustedHost && embedPath;
+    } catch {
+        return false;
+    }
+}
+
+window.streamvorxIsOneDriveEmbed = isOneDriveEmbed;
 
 function updatePlayerPermission() {
     const canControl = currentRole === 'owner' || currentRole === 'moderator' || !!window.streamvorxRoom.settings?.everyoneCanControl;
@@ -130,18 +150,54 @@ function renderUsers(users) {
 }
 
 function syncVideo(state) {
-    if (!state?.videoUrl) return;
+    if (!state) return;
+    window.streamvorxRoom.videoUrl = state.videoUrl || null;
+    window.dispatchEvent(new Event('streamvorx:media-source'));
+    if (!state.videoUrl) {
+        if (lastVideoUrl) {
+            lastVideoUrl = '';
+            player.pause();
+            player.removeAttribute('src');
+            player.load();
+            playerShell.classList.remove('youtube-active');
+            playerShell.classList.remove('onedrive-active');
+            oneDrivePlayer.replaceChildren();
+            window.streamvorxYouTube?.clear();
+        }
+        return;
+    }
     const youtubeId = extractYoutubeVideoId(state.videoUrl);
+    const oneDriveEmbed = isOneDriveEmbed(state.videoUrl);
     if (state.videoUrl !== lastVideoUrl) {
         lastVideoUrl = state.videoUrl;
         if (youtubeId) {
+            playerShell.classList.remove('onedrive-active');
+            oneDrivePlayer.replaceChildren();
             playerShell.classList.add('youtube-active');
             applyingRemoteState = true;
             player.pause();
             window.setTimeout(() => { applyingRemoteState = false; }, 700);
             window.streamvorxYouTube?.load(youtubeId);
+        } else if (oneDriveEmbed) {
+            playerShell.classList.remove('youtube-active');
+            playerShell.classList.add('onedrive-active');
+            window.streamvorxYouTube?.clear();
+            applyingRemoteState = true;
+            player.pause();
+            player.removeAttribute('src');
+            player.load();
+            window.setTimeout(() => { applyingRemoteState = false; }, 700);
+            const iframe = document.createElement('iframe');
+            iframe.src = state.videoUrl;
+            iframe.title = 'Vídeo compartilhado pelo OneDrive';
+            iframe.allow = 'autoplay; fullscreen; picture-in-picture';
+            iframe.allowFullscreen = true;
+            iframe.referrerPolicy = 'strict-origin-when-cross-origin';
+            oneDrivePlayer.replaceChildren(iframe);
         } else {
             playerShell.classList.remove('youtube-active');
+            playerShell.classList.remove('onedrive-active');
+            oneDrivePlayer.replaceChildren();
             window.streamvorxYouTube?.clear();
             player.src = state.videoUrl;
             player.load();
@@ -155,7 +211,13 @@ function syncVideo(state) {
     } else {
         applyingRemoteState = true;
         if (Math.abs(player.currentTime - state.time) > 1.25) player.currentTime = state.time;
-        if (state.playing) player.play().catch(() => {});
+        if (state.playing) player.play().catch((error) => {
+            if (error?.name === 'NotAllowedError') {
+                showRoomStatus('O navegador bloqueou o início automático. Toque em reproduzir para sincronizar o vídeo.');
+            } else if (error?.name !== 'AbortError') {
+                showRoomStatus('Não foi possível reproduzir este arquivo. Verifique se o formato de vídeo é compatível com o navegador.');
+            }
+        });
         else player.pause();
         window.setTimeout(() => { applyingRemoteState = false; }, 500);
     }
@@ -205,6 +267,7 @@ roomSocket.on('connect', () => {
         }
 
         currentUserId = response.userId;
+        window.streamvorxRoom.userId = currentUserId;
         currentRole = response.role;
         document.getElementById('share-room-button').disabled = false;
         localStorage.setItem(roomTokenKey, response.token);
@@ -215,6 +278,7 @@ roomSocket.on('connect', () => {
         everyoneCanControlInput.checked = !!response.settings?.everyoneCanControl;
         updatePlayerPermission();
         renderUsers(response.users || []);
+        window.dispatchEvent(new CustomEvent('streamvorx:uploads', { detail: response.uploads || { files: [], active: null } }));
         if (response.screenShare) {
             window.dispatchEvent(new CustomEvent('streamvorx:screen-share-active', { detail: response.screenShare }));
         }
@@ -224,6 +288,14 @@ roomSocket.on('connect', () => {
 });
 
 roomSocket.on('room:users', renderUsers);
+roomSocket.on('room:uploads', (uploads) => {
+    window.dispatchEvent(new CustomEvent('streamvorx:uploads', { detail: uploads || { files: [], active: null } }));
+});
+roomSocket.on('room:upload:ready', (file) => {
+    window.dispatchEvent(new CustomEvent('streamvorx:room-toast', {
+        detail: { message: `${file?.fileName || 'O vídeo'} foi enviado por ${file?.uploaderName || 'um moderador'} e está pronto para assistir.` },
+    }));
+});
 roomSocket.on('room:settings', (settings) => {
     window.streamvorxRoom.settings = settings;
     everyoneCanControlInput.checked = !!settings?.everyoneCanControl;

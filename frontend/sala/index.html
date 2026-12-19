@@ -57,12 +57,12 @@
                         <button class="owner-tab" id="upload-tab" type="button" role="tab" aria-selected="false" aria-controls="upload-panel" data-owner-tab="upload-panel" tabindex="-1">Upload</button>
                     </div>
                     <div class="owner-panel" id="link-panel" role="tabpanel" aria-labelledby="link-tab">
-                        <label class="video-url-label" for="video-url-input">Link direto do vídeo</label>
+                        <label class="video-url-label" for="video-url-input">Link do vídeo</label>
                         <div class="share-link-row">
-                            <input id="video-url-input" type="url" placeholder="YouTube ou link direto .mp4" autocomplete="url">
+                            <input id="video-url-input" type="text" placeholder="YouTube, MP4 ou OneDrive" autocomplete="url">
                             <button class="copy-link-button" id="set-video-link" type="button" aria-label="Carregar vídeo pelo link">▶</button>
                         </div>
-                        <p class="owner-helper" id="video-link-status" aria-live="polite">Cole um link do YouTube ou um link direto para um vídeo.</p>
+                        <p class="owner-helper" id="video-link-status" aria-live="polite">Para OneDrive, cole o link ou código de incorporação gerado em Compartilhar → Inserir/Embed.</p>
                         <label class="video-url-label invite-label" for="room-share-link">Convite para a sala</label>
                         <div class="share-link-row">
                             <input id="room-share-link" type="text" value="" readonly>
@@ -76,7 +76,7 @@
                             <span id="upload-label">Escolher vídeo</span>
                         </label>
                         <input class="visually-hidden" id="room-video-upload" type="file" accept="video/*">
-                        <p class="owner-helper" id="upload-status">Selecione um vídeo do seu dispositivo (máximo 500 MB).</p>
+                        <p class="owner-helper" id="upload-status">Até 2 vídeos por sala, com no máximo 2 GB somados.</p>
                     </div>
                 </section>
             </section>
@@ -112,6 +112,7 @@
             <div class="player-shell" id="player-shell" tabindex="0" aria-label="Player de vídeo. Pressione espaço para reproduzir ou pausar.">
                 <video id="player-video" playsinline aria-label="Vídeo da sala"></video>
                 <div id="youtube-player" aria-label="Vídeo do YouTube"></div>
+                <div id="onedrive-player" aria-label="Vídeo do OneDrive"></div>
                 <video id="screen-share-video" autoplay playsinline muted hidden aria-label="Tela compartilhada"></video>
                 <div id="screen-share-caption" hidden></div>
                 <div id="screen-share-overlay-actions" hidden>
@@ -132,6 +133,17 @@
                     </div>
                 </div>
             </div>
+            <section class="room-video-library" aria-labelledby="room-video-library-title">
+                <div class="room-video-library-heading">
+                    <div>
+                        <p class="library-eyebrow">ARQUIVOS COMPARTILHADOS</p>
+                        <h2 id="room-video-library-title">Vídeos da sala</h2>
+                    </div>
+                    <span class="library-count" id="room-video-count">0</span>
+                </div>
+                <p class="library-empty" id="room-video-empty">Nenhum vídeo enviado ainda.</p>
+                <ul class="room-video-list" id="room-video-list" aria-live="polite"></ul>
+            </section>
         </section>
         <section class="chat-container" aria-label="Chat da sala">
             <div id="chat" role="log" aria-live="polite" aria-relevant="additions">
@@ -244,7 +256,7 @@
     <footer class="footer-container">
     </footer>
 
-    <script src="https://streamvorx.onrender.com/socket.io/socket.io.js"></script>
+    <script src="../js/backend-config.js"></script>
     <script src="../js/chat.js"></script>
     <script src="../js/youtube-player.js"></script>
     <script src="../js/settings.js"></script>

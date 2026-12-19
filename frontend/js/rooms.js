@@ -74,7 +74,7 @@ createForm.addEventListener('submit', async (event) => {
     createRoomButton.disabled = true;
     createRoomButton.textContent = 'Criando sala…';
     joinStatus.textContent = '';
-    const socket = io("https://streamvorx.onrender.com");
+    const socket = io(window.STREAMVORX_SERVER_URL);
 
     try {
         await conectarSocket(socket);
@@ -109,7 +109,7 @@ joinForm.addEventListener('submit', async (event) => {
 
     const submitButton = joinForm.querySelector('[type="submit"]');
     submitButton.disabled = true;
-    const socket = io("https://streamvorx.onrender.com");
+    const socket = io(window.STREAMVORX_SERVER_URL);
     try {
         await conectarSocket(socket);
 

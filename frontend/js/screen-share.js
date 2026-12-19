@@ -66,6 +66,20 @@ let activeSharerSocketId = null;
 let activeSharerName = '';
 let isLocalScreenShare = false;
 let remoteScreenAudioEnabled = false;
+let screenShareControlsHideTimer;
+
+function showScreenShareControls() {
+    screenShareShell.classList.remove('screen-share-controls-hidden');
+    clearTimeout(screenShareControlsHideTimer);
+    if (!screenShareVideo.hidden) {
+        screenShareControlsHideTimer = window.setTimeout(() => {
+            const keyboardFocus = screenShareShell.querySelector(':focus-visible');
+            if (!keyboardFocus && !screenShareVideo.hidden) {
+                screenShareShell.classList.add('screen-share-controls-hidden');
+            }
+        }, 1500);
+    }
+}
 
 function canShareScreen() {
     return ['owner', 'moderator'].includes(screenShareRoom.getRole());
@@ -82,7 +96,13 @@ function updateScreenShareView(stream, name) {
     screenShareAudioButton.textContent = remoteScreenAudioEnabled ? 'Silenciar som' : 'Ativar som';
     screenShareAudioButton.setAttribute('aria-label', remoteScreenAudioEnabled ? 'Silenciar tela compartilhada' : 'Ativar som da tela compartilhada');
     screenShareShell.classList.toggle('screen-sharing-active', !!stream);
-    if (stream) screenShareVideo.play().catch(() => {});
+    if (stream) {
+        showScreenShareControls();
+        screenShareVideo.play().catch(() => {});
+    } else {
+        clearTimeout(screenShareControlsHideTimer);
+        screenShareShell.classList.remove('screen-share-controls-hidden');
+    }
 }
 
 function updateScreenShareButton() {
@@ -303,7 +323,7 @@ async function alternarTelaCheiaCompartilhada() {
         }
         if (document.fullscreenElement) await document.exitFullscreen();
         if (screenShareShell.requestFullscreen) {
-            await screenShareShell.requestFullscreen();
+            await screenShareShell.requestFullscreen({ navigationUI: 'hide' });
             return;
         }
     } catch {}
@@ -326,8 +346,18 @@ function atualizarBotaoTelaCheiaCompartilhada() {
 }
 
 screenShareFullscreenButton.addEventListener('click', alternarTelaCheiaCompartilhada);
-document.addEventListener('fullscreenchange', atualizarBotaoTelaCheiaCompartilhada);
-screenShareVideo.addEventListener('webkitbeginfullscreen', atualizarBotaoTelaCheiaCompartilhada);
+screenShareShell.addEventListener('pointermove', showScreenShareControls);
+screenShareShell.addEventListener('pointerdown', showScreenShareControls);
+screenShareShell.addEventListener('touchstart', showScreenShareControls, { passive: true });
+screenShareShell.addEventListener('focusin', showScreenShareControls);
+document.addEventListener('fullscreenchange', () => {
+    atualizarBotaoTelaCheiaCompartilhada();
+    showScreenShareControls();
+});
+screenShareVideo.addEventListener('webkitbeginfullscreen', () => {
+    atualizarBotaoTelaCheiaCompartilhada();
+    showScreenShareControls();
+});
 screenShareVideo.addEventListener('webkitendfullscreen', atualizarBotaoTelaCheiaCompartilhada);
 
 screenShareRoom.socket.on('screen-share:started', ({ ownerSocketId, ownerName }) => {

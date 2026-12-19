@@ -146,3 +146,4 @@ dist
 node_modules/
 **/node_modules/
 backend/uploads/
+backend/upload-temp/

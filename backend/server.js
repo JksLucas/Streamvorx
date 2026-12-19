@@ -12,11 +12,16 @@ const { Server } = require("socket.io");
 const ORIGIN = process.env.ALLOWED_ORIGIN || "*";
 const PORT = process.env.PORT || 3000;
 const GRACE_MS = 15000; // tempo para o dono voltar antes de encerrar a sala
-const MAX_UPLOAD_BYTES = 500 * 1024 * 1024;
+const MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024;
+const MAX_ROOM_VIDEO_FILES = 2;
+const MAX_ROOM_VIDEO_BYTES = 2 * 1024 * 1024 * 1024;
+const MAX_UPLOAD_CHUNK_BYTES = 4 * 1024 * 1024;
 const FRONTEND_DIR = path.resolve(__dirname, "../frontend");
 const UPLOAD_DIR = path.join(__dirname, "uploads");
+const UPLOAD_TEMP_DIR = path.join(__dirname, "upload-temp");
 
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+fs.mkdirSync(UPLOAD_TEMP_DIR, { recursive: true });
 
 const app = express();
 app.use(cors({ origin: ORIGIN }));
@@ -93,6 +98,60 @@ function emitirUsuarios(room) {
   io.to(room.id).emit("room:users", listaUsuarios(room));
 }
 
+function estadoUploads(room) {
+  return {
+    files: room.uploads.map((file) => ({ ...file })),
+    active: room.activeUpload ? { ...room.activeUpload } : null,
+  };
+}
+
+function emitirUploads(room) {
+  io.to(room.id).emit("room:uploads", estadoUploads(room));
+}
+
+function nomeArquivoArmazenado(videoUrl) {
+  try {
+    const pathname = new URL(videoUrl, "http://streamvorx.local").pathname;
+    if (!pathname.startsWith("/uploads/")) return null;
+    const filename = path.posix.basename(pathname);
+    return filename && filename === pathname.slice("/uploads/".length) ? filename : null;
+  } catch {
+    return null;
+  }
+}
+
+async function apagarArquivosDaSala(room) {
+  const fileNames = new Set(room.uploads.map((file) => nomeArquivoArmazenado(file.videoUrl)).filter(Boolean));
+  const partialPaths = [...room.uploadSessions.values()].map((session) => session.tempPath);
+
+  try {
+    const partialFiles = await fs.promises.readdir(UPLOAD_TEMP_DIR);
+    partialFiles
+      .filter((filename) => filename.startsWith(`${room.id}-`) && filename.endsWith(".part"))
+      .forEach((filename) => partialPaths.push(path.join(UPLOAD_TEMP_DIR, filename)));
+  } catch (error) {
+    if (error.code !== "ENOENT") console.error("Não foi possível listar uploads temporários:", error);
+  }
+
+  await Promise.all(partialPaths.map((filePath) => fs.promises.rm(filePath, { force: true }).catch((error) => {
+    console.error("Não foi possível apagar upload temporário:", error);
+  })));
+
+  const stillReferenced = (filename) => [...rooms.values()].some((otherRoom) => {
+    if (nomeArquivoArmazenado(otherRoom.state.videoUrl) === filename) return true;
+    return otherRoom.uploads.some((file) => nomeArquivoArmazenado(file.videoUrl) === filename);
+  });
+  await Promise.all([...fileNames].filter((filename) => !stillReferenced(filename)).map((filename) =>
+    fs.promises.rm(path.join(UPLOAD_DIR, filename), { force: true }).catch((error) => {
+      console.error("Não foi possível apagar vídeo da sala:", error);
+    })
+  ));
+
+  room.uploads.length = 0;
+  room.uploadSessions.clear();
+  room.activeUpload = null;
+}
+
 function fecharSala(roomId, motivo) {
   const room = rooms.get(roomId);
   if (!room) return;
@@ -100,6 +159,7 @@ function fecharSala(roomId, motivo) {
   io.to(roomId).emit("room:closed", { motivo });
   io.in(roomId).disconnectSockets(true);
   rooms.delete(roomId);
+  void apagarArquivosDaSala(room).catch((error) => console.error("Falha ao limpar arquivos da sala:", error));
 }
 
 function contexto(socket) {
@@ -120,69 +180,245 @@ const extensoesVideo = new Map([
   ["video/quicktime", ".mov"],
   ["video/x-matroska", ".mkv"],
 ]);
-const padraoArquivoUpload = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(?:mp4|webm|ogv|mov|mkv)$/i;
-
-function nomeArquivoUpload(videoUrl) {
-  if (!videoUrl) return null;
-  let pathname;
-  try {
-    pathname = new URL(videoUrl, "http://streamvorx.local").pathname;
-  } catch {
-    return null;
-  }
-  if (!pathname.startsWith("/uploads/")) return null;
-  const filename = pathname.slice("/uploads/".length);
-  return padraoArquivoUpload.test(filename) ? filename : null;
-}
-
 app.post("/api/rooms/:roomId/video-upload", async (req, res) => {
+  res.status(410).json({ ok: false, erro: "Use o envio retomável de vídeos da sala." });
+});
+
+function autenticarUpload(req, res) {
   const room = rooms.get(String(req.params.roomId || "").toUpperCase());
   const token = req.get("x-room-token");
   const session = room?.tokens.get(token);
   const uploader = room?.users.get(session?.userId);
   if (!room || !session || !uploader || session.role !== uploader.role || !pode(room, uploader, "upload")) {
-    return res.status(403).json({ ok: false, erro: "Somente o dono ou um moderador pode enviar vídeos." });
+    res.status(403).json({ ok: false, erro: "Somente o dono ou um moderador pode enviar vídeos." });
+    return null;
   }
+  return { room, uploader };
+}
 
-  const mimeType = String(req.get("content-type") || "").split(";")[0].trim().toLowerCase();
+function nomeSeguroUpload(value) {
+  const parts = String(value || "video").replace(/\\/g, "/").split("/");
+  return (parts.pop() || "video").replace(/[\u0000-\u001f<>:\"|?*]/g, "_").slice(0, 120) || "video";
+}
+
+async function bytesRecebidos(session) {
+  try { return (await fs.promises.stat(session.tempPath)).size; }
+  catch { return 0; }
+}
+
+app.post("/api/rooms/:roomId/video-uploads/start", express.json({ limit: "16kb" }), async (req, res) => {
+  const ctx = autenticarUpload(req, res);
+  if (!ctx) return;
+  const uploadId = String(req.body?.uploadId || "");
+  const fileName = nomeSeguroUpload(req.body?.fileName);
+  const fileSize = Number(req.body?.fileSize);
+  const mimeType = String(req.body?.mimeType || "").toLowerCase();
   const extension = extensoesVideo.get(mimeType);
-  if (!extension) {
-    return res.status(415).json({ ok: false, erro: "Formato não suportado. Use MP4, WebM, OGG, MOV ou MKV." });
+  if (!/^[0-9a-f-]{36}$/i.test(uploadId) || !extension) {
+    return res.status(400).json({ ok: false, erro: "Arquivo ou identificador de envio inválido." });
+  }
+  if (!Number.isSafeInteger(fileSize) || fileSize <= 0 || fileSize > MAX_UPLOAD_BYTES) {
+    return res.status(413).json({ ok: false, erro: "O arquivo precisa ter até 2 GB." });
   }
 
-  const size = Number(req.get("content-length"));
-  if (!Number.isFinite(size) || size <= 0) {
-    return res.status(411).json({ ok: false, erro: "Não foi possível identificar o tamanho do arquivo." });
+  const { room, uploader } = ctx;
+  if (room.uploads.length >= MAX_ROOM_VIDEO_FILES) {
+    return res.status(409).json({ ok: false, erro: "A sala já tem 2 vídeos. Apague um vídeo anterior antes de enviar outro." });
   }
-  if (size > MAX_UPLOAD_BYTES) {
-    return res.status(413).json({ ok: false, erro: "O arquivo excede o limite de 500 MB." });
+  const storedBytes = room.uploads.reduce((total, file) => total + file.fileSize, 0);
+  if (storedBytes + fileSize > MAX_ROOM_VIDEO_BYTES) {
+    return res.status(413).json({ ok: false, erro: "A sala permite até 2 GB de vídeos. Apague um vídeo anterior para liberar espaço." });
+  }
+  if (room.activeUpload && room.activeUpload.uploadId !== uploadId) {
+    return res.status(409).json({
+      ok: false,
+      erro: `${room.activeUpload.uploaderName} já está enviando “${room.activeUpload.fileName}”. Aguarde esse envio terminar.`,
+    });
   }
 
-  const filename = `${crypto.randomUUID()}${extension}`;
-  const destination = path.join(UPLOAD_DIR, filename);
-  try {
-    await pipeline(req, fs.createWriteStream(destination, { flags: "wx" }));
-  } catch (error) {
-    await fs.promises.rm(destination, { force: true }).catch(() => {});
-    if (!res.headersSent) {
-      const status = error.code === "ECONNRESET" ? 400 : 500;
-      return res.status(status).json({ ok: false, erro: "O envio do vídeo não foi concluído." });
+  let session = room.uploadSessions.get(uploadId);
+  if (session) {
+    if (session.uploaderId !== uploader.id || session.fileName !== fileName || session.fileSize !== fileSize || session.mimeType !== mimeType) {
+      return res.status(409).json({ ok: false, erro: "Esse envio pertence a outro arquivo ou participante." });
     }
-    return;
+    if (session.receiving) return res.status(409).json({ ok: false, erro: "Um trecho do arquivo ainda está sendo recebido." });
+    session.received = await bytesRecebidos(session);
+  } else {
+    session = {
+      uploadId,
+      fileName,
+      fileSize,
+      mimeType,
+      extension,
+      uploaderId: uploader.id,
+      uploaderName: uploader.name,
+      tempPath: path.join(UPLOAD_TEMP_DIR, `${room.id}-${uploadId}.part`),
+      received: 0,
+      receiving: false,
+      startedAt: Date.now(),
+    };
+    room.uploadSessions.set(uploadId, session);
   }
 
-  const videoUrl = `/uploads/${filename}`;
-  const videoAnterior = room.state.videoUrl;
-  room.state = { videoUrl, playing: false, time: 0, updatedAt: Date.now() };
-  io.to(room.id).emit("video:changed", estadoPublico(room));
-  const arquivoAnterior = nomeArquivoUpload(videoAnterior);
-  const continuaEmUso = arquivoAnterior && [...rooms.values()].some((outraSala) =>
-    outraSala !== room && nomeArquivoUpload(outraSala.state.videoUrl) === arquivoAnterior
-  );
-  if (arquivoAnterior && arquivoAnterior !== filename && !continuaEmUso) {
-    await fs.promises.rm(path.join(UPLOAD_DIR, arquivoAnterior), { force: true }).catch(() => {});
+  room.activeUpload = {
+    uploadId,
+    fileName: session.fileName,
+    fileSize: session.fileSize,
+    received: session.received,
+    uploaderId: session.uploaderId,
+    uploaderName: session.uploaderName,
+    status: "uploading",
+  };
+  emitirUploads(room);
+  res.json({ ok: true, uploadId, received: session.received, fileSize: session.fileSize });
+});
+
+app.get("/api/rooms/:roomId/video-uploads/:uploadId/status", (req, res) => {
+  const ctx = autenticarUpload(req, res);
+  if (!ctx) return;
+  const session = ctx.room.uploadSessions.get(String(req.params.uploadId || ""));
+  if (!session || session.uploaderId !== ctx.uploader.id) {
+    return res.status(404).json({ ok: false, erro: "Envio retomável não encontrado. Selecione o arquivo novamente." });
   }
-  res.json({ ok: true, videoUrl });
+  bytesRecebidos(session).then((received) => {
+    session.received = received;
+    if (ctx.room.activeUpload?.uploadId === session.uploadId) {
+      ctx.room.activeUpload.received = received;
+      emitirUploads(ctx.room);
+    }
+    res.json({ ok: true, received, fileSize: session.fileSize });
+  }).catch(() => res.status(500).json({ ok: false, erro: "Não foi possível conferir o progresso do envio." }));
+});
+
+app.put("/api/rooms/:roomId/video-uploads/:uploadId/chunk", async (req, res) => {
+  const ctx = autenticarUpload(req, res);
+  if (!ctx) return;
+  const session = ctx.room.uploadSessions.get(String(req.params.uploadId || ""));
+  if (!session || session.uploaderId !== ctx.uploader.id || ctx.room.activeUpload?.uploadId !== session.uploadId) {
+    return res.status(404).json({ ok: false, erro: "Envio retomável não encontrado." });
+  }
+  if (session.receiving) return res.status(409).json({ ok: false, erro: "Um trecho do arquivo já está sendo recebido." });
+
+  const range = String(req.get("content-range") || "").match(/^bytes (\d+)-(\d+)\/(\d+)$/);
+  if (!range) return res.status(400).json({ ok: false, erro: "Faixa de bytes inválida." });
+  const start = Number(range[1]);
+  const end = Number(range[2]);
+  const total = Number(range[3]);
+  const chunkSize = end - start + 1;
+  const diskOffset = await bytesRecebidos(session);
+  if (total !== session.fileSize || start !== diskOffset || chunkSize <= 0 || chunkSize > MAX_UPLOAD_CHUNK_BYTES || end >= total) {
+    session.received = diskOffset;
+    return res.status(409).json({ ok: false, erro: "O trecho não corresponde ao progresso salvo.", received: diskOffset });
+  }
+
+  session.receiving = true;
+  try {
+    let chunkBytes = 0;
+    const chunkLimit = new Transform({
+      transform(chunk, _encoding, callback) {
+        chunkBytes += chunk.length;
+        if (chunkBytes > MAX_UPLOAD_CHUNK_BYTES) callback(new Error("O trecho excede 4 MB."));
+        else callback(null, chunk);
+      },
+    });
+    await pipeline(req, chunkLimit, fs.createWriteStream(session.tempPath, { flags: "a" }));
+    if (rooms.get(ctx.room.id) !== ctx.room) {
+      await fs.promises.rm(session.tempPath, { force: true }).catch(() => {});
+      ctx.room.uploadSessions.delete(session.uploadId);
+      return res.status(410).json({ ok: false, erro: "A sala foi encerrada; o upload foi apagado." });
+    }
+    const received = await bytesRecebidos(session);
+    if (received !== end + 1) {
+      session.received = received;
+      return res.status(400).json({ ok: false, erro: "O trecho chegou incompleto; você pode continuar do progresso salvo.", received });
+    }
+
+    session.received = received;
+    ctx.room.activeUpload.received = received;
+    if (received === session.fileSize) {
+      const storedName = `${crypto.randomUUID()}${session.extension}`;
+      const videoUrl = `/uploads/${storedName}`;
+      const destination = path.join(UPLOAD_DIR, storedName);
+      await fs.promises.rename(session.tempPath, destination);
+      if (rooms.get(ctx.room.id) !== ctx.room) {
+        await fs.promises.rm(destination, { force: true }).catch(() => {});
+        ctx.room.uploadSessions.delete(session.uploadId);
+        return res.status(410).json({ ok: false, erro: "A sala foi encerrada; o upload foi apagado." });
+      }
+      const readyFile = {
+        id: session.uploadId,
+        fileName: session.fileName,
+        uploaderName: session.uploaderName,
+        videoUrl,
+        fileSize: session.fileSize,
+        uploadedAt: Date.now(),
+      };
+      ctx.room.uploads.push(readyFile);
+      ctx.room.uploadSessions.delete(session.uploadId);
+      ctx.room.activeUpload = null;
+      io.to(ctx.room.id).emit("room:upload:ready", readyFile);
+      emitirUploads(ctx.room);
+      return res.json({ ok: true, received, ready: true, file: readyFile });
+    }
+
+    emitirUploads(ctx.room);
+    res.json({ ok: true, received, ready: false });
+  } catch (error) {
+    session.received = await bytesRecebidos(session);
+    if (rooms.get(ctx.room.id) !== ctx.room) {
+      await fs.promises.rm(session.tempPath, { force: true }).catch(() => {});
+      ctx.room.uploadSessions.delete(session.uploadId);
+    } else if (ctx.room.activeUpload?.uploadId === session.uploadId) {
+      ctx.room.activeUpload.received = session.received;
+      emitirUploads(ctx.room);
+    }
+    if (!res.headersSent) res.status(400).json({ ok: false, erro: "O trecho falhou; o envio pode continuar do progresso salvo.", received: session.received });
+  } finally {
+    session.receiving = false;
+  }
+});
+
+app.delete("/api/rooms/:roomId/video-uploads/:uploadId", async (req, res) => {
+  const ctx = autenticarUpload(req, res);
+  if (!ctx) return;
+  const fileIndex = ctx.room.uploads.findIndex((file) => file.id === String(req.params.uploadId || ""));
+  if (fileIndex < 0) return res.status(404).json({ ok: false, erro: "Vídeo não encontrado nesta sala." });
+
+  const [file] = ctx.room.uploads.splice(fileIndex, 1);
+  let filePath;
+  try { filePath = new URL(file.videoUrl, "http://streamvorx.local").pathname; }
+  catch { filePath = null; }
+  let currentPath;
+  try { currentPath = new URL(ctx.room.state.videoUrl).pathname; }
+  catch { currentPath = null; }
+
+  if (currentPath && currentPath === filePath) {
+    ctx.room.state = { videoUrl: null, playing: false, time: 0, updatedAt: Date.now() };
+    io.to(ctx.room.id).emit("video:changed", estadoPublico(ctx.room));
+  }
+
+  const stillUsed = [...rooms.values()].some((room) => room.uploads.some((uploaded) => uploaded.videoUrl === file.videoUrl));
+  if (!stillUsed && filePath?.startsWith("/uploads/")) {
+    await fs.promises.rm(path.join(UPLOAD_DIR, path.basename(filePath)), { force: true }).catch(() => {});
+  }
+  emitirUploads(ctx.room);
+  res.json({ ok: true });
+});
+
+app.post("/api/rooms/:roomId/video-uploads/:uploadId/cancel", express.json({ limit: "1kb" }), async (req, res) => {
+  const ctx = autenticarUpload(req, res);
+  if (!ctx) return;
+  const session = ctx.room.uploadSessions.get(String(req.params.uploadId || ""));
+  if (!session) return res.status(404).json({ ok: false, erro: "Envio não encontrado." });
+  if (session.uploaderId !== ctx.uploader.id && ctx.uploader.id !== ctx.room.ownerId) {
+    return res.status(403).json({ ok: false, erro: "Somente quem enviou ou o dono pode cancelar esse envio." });
+  }
+  if (session.receiving) return res.status(409).json({ ok: false, erro: "Aguarde o trecho atual terminar antes de cancelar." });
+  await fs.promises.rm(session.tempPath, { force: true }).catch(() => {});
+  ctx.room.uploadSessions.delete(session.uploadId);
+  if (ctx.room.activeUpload?.uploadId === session.uploadId) ctx.room.activeUpload = null;
+  emitirUploads(ctx.room);
+  res.json({ ok: true });
 });
 
 // ---------- Eventos ----------
@@ -206,6 +442,9 @@ io.on("connection", (socket) => {
       tokens: new Map(), // token -> { userId, name, role }
       screenShareSocketId: null,
       state: { videoUrl: null, playing: false, time: 0, updatedAt: Date.now() },
+      uploads: [],
+      uploadSessions: new Map(),
+      activeUpload: null,
       closeTimer: null,
     };
 
@@ -226,6 +465,7 @@ io.on("connection", (socket) => {
       state: estadoPublico(room),
       settings: room.settings,
       users: listaUsuarios(room),
+      uploads: estadoUploads(room),
     });
   });
 
@@ -287,6 +527,7 @@ io.on("connection", (socket) => {
       state: estadoPublico(room),
       settings: room.settings,
       users: listaUsuarios(room),
+      uploads: estadoUploads(room),
       screenShare: screenSharer ? { ownerSocketId: screenSharer.socketId, ownerName: screenSharer.name } : null,
     });
     if (screenSharer) {
@@ -356,7 +597,7 @@ io.on("connection", (socket) => {
     });
   }
 
-  socket.on("video:change", ({ videoUrl } = {}, ack) => {
+  socket.on("video:change", ({ videoUrl, autoplay = false } = {}, ack) => {
     const ctx = contexto(socket);
     if (!ctx) return ack?.({ ok: false, erro: "Entre em uma sala primeiro." });
     if (!pode(ctx.room, ctx.user, "changeVideo")) {
@@ -373,7 +614,7 @@ io.on("connection", (socket) => {
       return ack?.({ ok: false, erro: "O link precisa começar com http:// ou https://." });
     }
 
-    ctx.room.state = { videoUrl: parsedUrl.href, playing: false, time: 0, updatedAt: Date.now() };
+    ctx.room.state = { videoUrl: parsedUrl.href, playing: !!autoplay, time: 0, updatedAt: Date.now() };
     io.to(ctx.room.id).emit("video:changed", estadoPublico(ctx.room));
     ack?.({ ok: true });
   });
