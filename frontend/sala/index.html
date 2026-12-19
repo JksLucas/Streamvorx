@@ -59,10 +59,10 @@
                     <div class="owner-panel" id="link-panel" role="tabpanel" aria-labelledby="link-tab">
                         <label class="video-url-label" for="video-url-input">Link direto do vídeo</label>
                         <div class="share-link-row">
-                            <input id="video-url-input" type="url" placeholder="https://site/video.mp4" autocomplete="url">
+                            <input id="video-url-input" type="url" placeholder="YouTube ou link direto .mp4" autocomplete="url">
                             <button class="copy-link-button" id="set-video-link" type="button" aria-label="Carregar vídeo pelo link">▶</button>
                         </div>
-                        <p class="owner-helper" id="video-link-status" aria-live="polite">Use um link direto para um arquivo de vídeo.</p>
+                        <p class="owner-helper" id="video-link-status" aria-live="polite">Cole um link do YouTube ou um link direto para um vídeo.</p>
                         <label class="video-url-label invite-label" for="room-share-link">Convite para a sala</label>
                         <div class="share-link-row">
                             <input id="room-share-link" type="text" value="" readonly>
@@ -103,10 +103,16 @@
                         <small>ASSISTA JUNTO</small>
                     </span>
                 </div>
-                <button class="room-share-button" id="share-room-button" type="button" disabled>Compartilhar sala</button>
+                <div class="video-heading-actions">
+                    <button class="room-share-button screen-share-button" id="screen-share-button" type="button" aria-pressed="false">Compartilhar tela</button>
+                    <button class="room-share-button" id="share-room-button" type="button" disabled>Compartilhar sala</button>
+                </div>
             </div>
             <div class="player-shell" id="player-shell" tabindex="0" aria-label="Player de vídeo. Pressione espaço para reproduzir ou pausar.">
                 <video id="player-video" playsinline aria-label="Vídeo da sala"></video>
+                <div id="youtube-player" aria-label="Vídeo do YouTube"></div>
+                <video id="screen-share-video" autoplay playsinline muted hidden aria-label="Tela compartilhada"></video>
+                <div id="screen-share-caption" hidden></div>
                 <div class="video-controls" aria-label="Controles do vídeo">
                     <input class="video-seek" id="video-seek" type="range" min="0" max="1000" value="0" aria-label="Progresso do vídeo" disabled>
                     <div class="video-controls-row">
@@ -126,7 +132,10 @@
             <div id="chat" role="log" aria-live="polite" aria-relevant="additions">
                 
             </div>
-            <input id="chat-input" type="text" placeholder="Escreva uma mensagem…" aria-label="Mensagem do chat" autocomplete="off">
+            <div class="chat-composer">
+                <input id="chat-input" type="text" placeholder="Escreva uma mensagem…" aria-label="Mensagem do chat" autocomplete="off">
+                <button id="chat-send" type="button" aria-label="Enviar mensagem">Enviar</button>
+            </div>
         </section>
     </main>
 
@@ -181,9 +190,11 @@
 
     <script src="https://streamvorx.onrender.com/socket.io/socket.io.js"></script>
     <script src="../js/chat.js"></script>
+    <script src="../js/youtube-player.js"></script>
     <script src="../js/settings.js"></script>
     <script src="../js/room-tools.js"></script>
     <script src="../js/video-controls.js"></script>
+    <script src="../js/screen-share.js"></script>
 
 </body>
 

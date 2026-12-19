@@ -100,6 +100,9 @@ header {
     backdrop-filter: blur(8px);
 }
 
+.video-heading-actions { display: flex; align-items: center; gap: 8px; }
+.screen-share-button.is-sharing { border-color: rgba(248, 113, 113, 0.38); background: rgba(127, 29, 29, 0.28); color: #fecdd3; }
+
 .room-brand-badge {
     display: flex;
     align-items: center;
@@ -705,6 +708,40 @@ main {
 
 .player-shell:focus-visible { outline: 2px solid #c084fc; outline-offset: -2px; }
 
+#youtube-player,
+#screen-share-video {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    background: #050407;
+}
+
+#youtube-player { z-index: 1; display: none; }
+#youtube-player iframe { width: 100%; height: 100%; border: 0; }
+.player-shell.youtube-active #youtube-player { display: block; }
+.player-shell.youtube-active #player-video { display: none; }
+#screen-share-video { z-index: 2; object-fit: contain; }
+#screen-share-video[hidden] { display: none; }
+#screen-share-caption {
+    position: absolute;
+    z-index: 4;
+    top: 12px;
+    left: 12px;
+    max-width: calc(100% - 24px);
+    padding: 7px 10px;
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 8px;
+    background: rgba(7, 5, 10, 0.78);
+    color: white;
+    font-size: 0.76rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+#screen-share-caption[hidden] { display: none; }
+.player-shell.screen-sharing-active .video-controls { display: none; }
+
 #player-video {
     display: block;
     width: 100%;
@@ -851,9 +888,10 @@ main {
 }
 
 #chat-input {
-    width: calc(100% - 24px);
+    width: 100%;
     min-height: 44px;
-    margin: 0 12px 12px;
+    min-width: 0;
+    margin: 0;
     padding: 10px 13px;
     border: 1px solid rgba(224, 205, 255, 0.2);
     border-radius: 10px;
@@ -863,6 +901,32 @@ main {
     font: inherit;
     transition: border-color 160ms ease, box-shadow 160ms ease;
 }
+
+.chat-composer {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 12px 12px;
+}
+
+#chat-send {
+    min-height: 44px;
+    flex: 0 0 auto;
+    padding: 0 14px;
+    border: 1px solid rgba(216, 180, 254, 0.3);
+    border-radius: 10px;
+    background: linear-gradient(135deg, #9333ea, #7e22ce);
+    color: #fff;
+    font: inherit;
+    font-size: 0.8rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background-color 160ms ease, transform 160ms ease;
+}
+
+#chat-send:hover:not(:disabled) { transform: translateY(-1px); background: #a855f7; }
+#chat-send:disabled { opacity: 0.5; cursor: not-allowed; }
+#chat-send:focus-visible { outline: 2px solid #c084fc; outline-offset: 2px; }
 
 #chat-input::placeholder {
     color: #958aa5;
@@ -1001,9 +1065,12 @@ main {
     }
 
     .video-heading {
-        min-height: 58px;
+        min-height: 82px;
+        flex-wrap: wrap;
         padding: 8px 10px;
     }
+
+    .video-heading-actions { width: 100%; justify-content: flex-end; gap: 5px; }
 
     .room-brand-mark {
         width: 30px;
@@ -1018,6 +1085,7 @@ main {
     .video-control-button { width: 30px; height: 30px; }
     .video-volume { width: 48px; }
     .video-time { font-size: 0.65rem; }
+    #chat-send { min-height: 42px; padding-inline: 10px; font-size: 0.72rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {

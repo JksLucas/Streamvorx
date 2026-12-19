@@ -6,7 +6,9 @@ const savedRoomToken = localStorage.getItem(roomTokenKey);
 const roomSocket = io("https://streamvorx.onrender.com");
 const chatLog = document.getElementById('chat');
 const chatInput = document.getElementById('chat-input');
+const chatSendButton = document.getElementById('chat-send');
 const player = document.getElementById('player-video');
+const playerShell = document.getElementById('player-shell');
 const roomStatus = document.getElementById('room-status');
 const ownerTools = document.getElementById('owner-tools');
 const playbackControlSetting = document.getElementById('playback-control-setting');
@@ -30,6 +32,7 @@ window.streamvorxRoom = {
     getRole: () => currentRole,
     settings: {},
     canControl: false,
+    name: userName,
 };
 
 function updatePlayerPermission() {
@@ -37,6 +40,7 @@ function updatePlayerPermission() {
     window.streamvorxRoom.canControl = canControl;
     player.controls = false;
     window.dispatchEvent(new Event('streamvorx:player-permissions'));
+    window.dispatchEvent(new Event('streamvorx:room-role-updated'));
 }
 
 function showRoomStatus(message) {
@@ -127,18 +131,49 @@ function renderUsers(users) {
 
 function syncVideo(state) {
     if (!state?.videoUrl) return;
+    const youtubeId = extractYoutubeVideoId(state.videoUrl);
     if (state.videoUrl !== lastVideoUrl) {
         lastVideoUrl = state.videoUrl;
-        player.src = state.videoUrl;
-        player.load();
+        if (youtubeId) {
+            playerShell.classList.add('youtube-active');
+            applyingRemoteState = true;
+            player.pause();
+            window.setTimeout(() => { applyingRemoteState = false; }, 700);
+            window.streamvorxYouTube?.load(youtubeId);
+        } else {
+            playerShell.classList.remove('youtube-active');
+            window.streamvorxYouTube?.clear();
+            player.src = state.videoUrl;
+            player.load();
+        }
+        window.dispatchEvent(new Event('streamvorx:media-source'));
     }
 
     if (!Number.isFinite(state.time)) return;
-    applyingRemoteState = true;
-    if (Math.abs(player.currentTime - state.time) > 1.25) player.currentTime = state.time;
-    if (state.playing) player.play().catch(() => {});
-    else player.pause();
-    window.setTimeout(() => { applyingRemoteState = false; }, 500);
+    if (youtubeId) {
+        window.streamvorxYouTube?.sync({ time: state.time, playing: state.playing });
+    } else {
+        applyingRemoteState = true;
+        if (Math.abs(player.currentTime - state.time) > 1.25) player.currentTime = state.time;
+        if (state.playing) player.play().catch(() => {});
+        else player.pause();
+        window.setTimeout(() => { applyingRemoteState = false; }, 500);
+    }
+}
+
+function extractYoutubeVideoId(value) {
+    try {
+        const url = new URL(value);
+        const host = url.hostname.replace(/^www\./, '').toLowerCase();
+        let id = '';
+        if (host === 'youtu.be') id = url.pathname.split('/').filter(Boolean)[0] || '';
+        else if (['youtube.com', 'm.youtube.com', 'youtube-nocookie.com'].includes(host)) {
+            id = url.searchParams.get('v') || url.pathname.match(/^\/(?:embed|shorts|live)\/([^/?]+)/)?.[1] || '';
+        }
+        return /^[a-zA-Z0-9_-]{11}$/.test(id) ? id : null;
+    } catch {
+        return null;
+    }
 }
 
 function submitChat() {
@@ -151,6 +186,7 @@ function submitChat() {
 chatInput.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') submitChat();
 });
+chatSendButton.addEventListener('click', submitChat);
 
 roomSocket.on('connect', () => {
     if (!roomId || !userName) {
@@ -179,6 +215,9 @@ roomSocket.on('connect', () => {
         everyoneCanControlInput.checked = !!response.settings?.everyoneCanControl;
         updatePlayerPermission();
         renderUsers(response.users || []);
+        if (response.screenShare) {
+            window.dispatchEvent(new CustomEvent('streamvorx:screen-share-active', { detail: response.screenShare }));
+        }
         syncVideo(response.state);
         showRoomStatus('');
     });
@@ -204,6 +243,7 @@ roomSocket.on('room:notice', ({ msg }) => showRoomStatus(msg));
 roomSocket.on('room:closed', ({ motivo }) => leaveToRooms(motivo || 'A sala foi encerrada.'));
 roomSocket.on('erro', ({ msg }) => showRoomStatus(msg || 'Ocorreu um erro na sala.'));
 roomSocket.on('connect_error', () => showRoomStatus('Não foi possível conectar ao servidor.'));
+window.addEventListener('streamvorx:youtube-error', () => showRoomStatus('Não foi possível reproduzir esse vídeo do YouTube. Verifique se ele permite incorporação.'));
 
 player.addEventListener('play', () => {
     if (!applyingRemoteState) roomSocket.emit('player:play', { time: player.currentTime });
@@ -215,7 +255,18 @@ player.addEventListener('seeked', () => {
     if (!applyingRemoteState) roomSocket.emit('player:seek', { time: player.currentTime });
 });
 
+window.addEventListener('streamvorx:youtube-play', (event) => {
+    if (!event.detail?.remote) roomSocket.emit('player:play', { time: event.detail?.time || 0 });
+});
+window.addEventListener('streamvorx:youtube-pause', (event) => {
+    if (!event.detail?.remote) roomSocket.emit('player:pause', { time: event.detail?.time || 0 });
+});
+window.addEventListener('streamvorx:youtube-seek', (event) => {
+    if (!event.detail?.remote) roomSocket.emit('player:seek', { time: event.detail?.time || 0 });
+});
+
 document.getElementById('leave-room').addEventListener('click', () => {
+    window.dispatchEvent(new Event('streamvorx:room-leaving'));
     if (currentRole === 'owner') roomSocket.emit('room:close');
     roomSocket.disconnect();
     localStorage.removeItem(roomTokenKey);

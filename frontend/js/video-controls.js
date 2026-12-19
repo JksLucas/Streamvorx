@@ -9,13 +9,26 @@ const volumeSlider = document.getElementById('video-volume');
 const fullscreenButton = document.getElementById('video-fullscreen');
 let controlsHideTimer;
 
+function youtubeAtivo() { return playerShell.classList.contains('youtube-active'); }
+function duracaoVideo() { return youtubeAtivo() ? window.streamvorxYouTube?.getDuration() || 0 : videoPlayer.duration; }
+function tempoAtualVideo() { return youtubeAtivo() ? window.streamvorxYouTube?.getCurrentTime() || 0 : videoPlayer.currentTime; }
+function videoPausado() { return youtubeAtivo() ? !window.streamvorxYouTube?.isPlaying() : videoPlayer.paused; }
+function reproduzirVideo() {
+    if (youtubeAtivo()) window.streamvorxYouTube?.play();
+    else videoPlayer.play().catch(() => {});
+}
+function pausarVideo() {
+    if (youtubeAtivo()) window.streamvorxYouTube?.pause();
+    else videoPlayer.pause();
+}
+
 function mostrarControles() {
     playerShell.classList.remove('controls-hidden');
     clearTimeout(controlsHideTimer);
-    if (!videoPlayer.paused) {
+    if (!videoPausado()) {
         controlsHideTimer = window.setTimeout(() => {
             const focoDeTeclado = playerShell.matches(':focus-visible') || playerShell.querySelector(':focus-visible');
-            if (!videoPlayer.paused && !focoDeTeclado) {
+            if (!videoPausado() && !focoDeTeclado) {
                 playerShell.classList.add('controls-hidden');
             }
         }, 1500);
@@ -46,14 +59,17 @@ function tempoFormatado(seconds) {
 
 function atualizarPermissoesPlayer() {
     const canControl = !!window.streamvorxRoom?.canControl;
-    const hasVideo = !!videoPlayer.getAttribute('src');
+    const hasVideo = youtubeAtivo()
+        ? !!window.streamvorxYouTube?.isReady()
+        : !!videoPlayer.getAttribute('src');
+    const duration = duracaoVideo();
     playToggle.disabled = !canControl || !hasVideo;
-    seekBar.disabled = !canControl || !Number.isFinite(videoPlayer.duration);
+    seekBar.disabled = !canControl || !Number.isFinite(duration) || duration <= 0;
 }
 
 function atualizarProgresso() {
-    const duration = videoPlayer.duration;
-    const current = videoPlayer.currentTime;
+    const duration = duracaoVideo();
+    const current = tempoAtualVideo();
     currentTimeLabel.textContent = tempoFormatado(current);
     durationLabel.textContent = tempoFormatado(duration);
     if (!seekBar.matches(':active') && Number.isFinite(duration) && duration > 0) {
@@ -63,7 +79,7 @@ function atualizarProgresso() {
 }
 
 function atualizarBotaoPlay() {
-    const playing = !videoPlayer.paused;
+    const playing = !videoPausado();
     playToggle.textContent = playing ? 'Ⅱ' : '▶';
     playToggle.setAttribute('aria-label', playing ? 'Pausar' : 'Reproduzir');
     playToggle.title = playing ? 'Pausar vídeo' : 'Reproduzir vídeo';
@@ -73,38 +89,61 @@ function atualizarBotaoPlay() {
 
 playToggle.addEventListener('click', () => {
     if (!window.streamvorxRoom?.canControl) return;
-    if (videoPlayer.paused) videoPlayer.play().catch(() => {});
-    else videoPlayer.pause();
+    if (videoPausado()) reproduzirVideo();
+    else pausarVideo();
 });
 
 seekBar.addEventListener('input', () => {
-    const duration = videoPlayer.duration;
+    const duration = duracaoVideo();
     if (!Number.isFinite(duration)) return;
     currentTimeLabel.textContent = tempoFormatado((Number(seekBar.value) / 1000) * duration);
 });
 
 seekBar.addEventListener('change', () => {
-    if (!window.streamvorxRoom?.canControl || !Number.isFinite(videoPlayer.duration)) return;
-    videoPlayer.currentTime = (Number(seekBar.value) / 1000) * videoPlayer.duration;
+    const duration = duracaoVideo();
+    if (!window.streamvorxRoom?.canControl || !Number.isFinite(duration)) return;
+    const nextTime = (Number(seekBar.value) / 1000) * duration;
+    if (youtubeAtivo()) window.streamvorxYouTube?.seekTo(nextTime);
+    else videoPlayer.currentTime = nextTime;
 });
 
 volumeSlider.addEventListener('input', () => {
-    videoPlayer.volume = Number(volumeSlider.value);
-    videoPlayer.muted = videoPlayer.volume === 0;
+    const volume = Number(volumeSlider.value);
+    if (youtubeAtivo()) {
+        window.streamvorxYouTube?.setVolume(volume);
+        if (volume === 0) window.streamvorxYouTube?.mute();
+        else window.streamvorxYouTube?.unMute();
+    } else {
+        videoPlayer.volume = volume;
+        videoPlayer.muted = volume === 0;
+    }
     atualizarBotaoMute();
 });
 
 function atualizarBotaoMute() {
-    const muted = videoPlayer.muted || videoPlayer.volume === 0;
+    const volume = youtubeAtivo() ? window.streamvorxYouTube?.getVolume() ?? 1 : videoPlayer.volume;
+    const muted = youtubeAtivo()
+        ? !!window.streamvorxYouTube?.isMuted() || volume === 0
+        : videoPlayer.muted || volume === 0;
+    volumeSlider.value = String(volume);
     muteToggle.textContent = muted ? '◖×' : '◖';
     muteToggle.setAttribute('aria-label', muted ? 'Ativar som' : 'Silenciar');
     muteToggle.title = muted ? 'Ativar som' : 'Silenciar';
 }
 
 muteToggle.addEventListener('click', () => {
-    videoPlayer.muted = !videoPlayer.muted;
-    if (!videoPlayer.muted && videoPlayer.volume === 0) {
-        videoPlayer.volume = 0.7;
+    const muted = youtubeAtivo() ? window.streamvorxYouTube?.isMuted() : videoPlayer.muted;
+    if (youtubeAtivo()) {
+        if (muted) window.streamvorxYouTube?.unMute();
+        else window.streamvorxYouTube?.mute();
+    } else {
+        videoPlayer.muted = !videoPlayer.muted;
+    }
+    const volume = youtubeAtivo() ? window.streamvorxYouTube?.getVolume() || 0 : videoPlayer.volume;
+    const nowMuted = youtubeAtivo() ? window.streamvorxYouTube?.isMuted() : videoPlayer.muted;
+    if (!nowMuted && volume === 0) {
+        if (youtubeAtivo()) window.streamvorxYouTube?.setVolume(0.7);
+        else videoPlayer.volume = 0.7;
         volumeSlider.value = '0.7';
     }
     atualizarBotaoMute();
@@ -131,6 +170,13 @@ videoPlayer.addEventListener('play', atualizarBotaoPlay);
 videoPlayer.addEventListener('pause', atualizarBotaoPlay);
 videoPlayer.addEventListener('ended', atualizarBotaoPlay);
 window.addEventListener('streamvorx:player-permissions', atualizarPermissoesPlayer);
+window.addEventListener('streamvorx:media-source', atualizarProgresso);
+window.addEventListener('streamvorx:media-ready', () => {
+    atualizarProgresso();
+    atualizarBotaoMute();
+});
+window.addEventListener('streamvorx:youtube-time', atualizarProgresso);
+window.addEventListener('streamvorx:youtube-state', atualizarBotaoPlay);
 playerShell.addEventListener('pointermove', mostrarControles);
 playerShell.addEventListener('pointerdown', mostrarControles);
 playerShell.addEventListener('pointerleave', (event) => {
@@ -153,8 +199,8 @@ document.addEventListener('keydown', (event) => {
 
     event.preventDefault();
     if (!window.streamvorxRoom?.canControl) return;
-    if (videoPlayer.paused) videoPlayer.play().catch(() => {});
-    else videoPlayer.pause();
+    if (videoPausado()) reproduzirVideo();
+    else pausarVideo();
 });
 
 atualizarBotaoPlay();

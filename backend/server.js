@@ -29,8 +29,8 @@ const io = new Server(server, { cors: { origin: ORIGIN } });
 
 // ---------- Permissões (o servidor é a autoridade) ----------
 const permissoes = {
-  owner: ["player", "changeVideo", "closeRoom", "chat", "manageUsers", "upload"],
-  moderator: ["player", "chat", "changeVideo", "upload"],
+  owner: ["player", "changeVideo", "closeRoom", "chat", "manageUsers", "upload", "shareScreen"],
+  moderator: ["player", "chat", "changeVideo", "upload", "shareScreen"],
   participant: ["chat"],
 };
 
@@ -204,6 +204,7 @@ io.on("connection", (socket) => {
       settings: { everyoneCanControl: false },
       users: new Map(),
       tokens: new Map(), // token -> { userId, name, role }
+      screenShareSocketId: null,
       state: { videoUrl: null, playing: false, time: 0, updatedAt: Date.now() },
       closeTimer: null,
     };
@@ -253,6 +254,10 @@ io.on("connection", (socket) => {
     // se já havia uma aba antiga conectada com esse usuário, derruba
     const antigo = room.users.get(sessao.userId);
     if (antigo && antigo.socketId !== socket.id) {
+      if (room.screenShareSocketId === antigo.socketId) {
+        room.screenShareSocketId = null;
+        io.to(room.id).emit("screen-share:stopped", { ownerSocketId: antigo.socketId });
+      }
       io.sockets.sockets.get(antigo.socketId)?.disconnect(true);
     }
 
@@ -269,6 +274,10 @@ io.on("connection", (socket) => {
     socket.join(roomId);
     socket.data = { roomId, userId: user.id };
 
+    const screenSharer = room.screenShareSocketId
+      ? [...room.users.values()].find((participant) => participant.socketId === room.screenShareSocketId)
+      : null;
+
     ack?.({
       ok: true,
       roomId,
@@ -278,8 +287,48 @@ io.on("connection", (socket) => {
       state: estadoPublico(room),
       settings: room.settings,
       users: listaUsuarios(room),
+      screenShare: screenSharer ? { ownerSocketId: screenSharer.socketId, ownerName: screenSharer.name } : null,
     });
+    if (screenSharer) {
+      io.to(screenSharer.socketId).emit("screen-share:peer-joined", { peerSocketId: socket.id, peerName: user.name });
+    }
     emitirUsuarios(room);
+  });
+
+  socket.on("screen-share:start", (_data = {}, ack) => {
+    const ctx = contexto(socket);
+    if (!ctx) return ack?.({ ok: false, erro: "Entre em uma sala primeiro." });
+    if (!pode(ctx.room, ctx.user, "shareScreen")) {
+      return ack?.({ ok: false, erro: "Somente o dono ou um moderador pode compartilhar a tela." });
+    }
+    if (ctx.room.screenShareSocketId && ctx.room.screenShareSocketId !== socket.id) {
+      return ack?.({ ok: false, erro: "Outra pessoa já está compartilhando a tela." });
+    }
+
+    ctx.room.screenShareSocketId = socket.id;
+    const peers = [...ctx.room.users.values()]
+      .filter((participant) => participant.socketId !== socket.id)
+      .map((participant) => ({ socketId: participant.socketId, name: participant.name }));
+    socket.to(ctx.room.id).emit("screen-share:started", { ownerSocketId: socket.id, ownerName: ctx.user.name });
+    ack?.({ ok: true, peers });
+  });
+
+  socket.on("screen-share:stop", () => {
+    const ctx = contexto(socket);
+    if (!ctx || ctx.room.screenShareSocketId !== socket.id) return;
+    ctx.room.screenShareSocketId = null;
+    io.to(ctx.room.id).emit("screen-share:stopped", { ownerSocketId: socket.id });
+  });
+
+  socket.on("screen-share:signal", ({ targetSocketId, signal } = {}) => {
+    const ctx = contexto(socket);
+    if (!ctx || !ctx.room.screenShareSocketId || !targetSocketId || !signal) return;
+    const target = [...ctx.room.users.values()].find((participant) => participant.socketId === targetSocketId);
+    const isShareOwner = ctx.room.screenShareSocketId === socket.id;
+    const signalIsSmall = JSON.stringify(signal).length <= 100000;
+    if (!target || targetSocketId === socket.id || !signalIsSmall) return;
+    if (!isShareOwner && targetSocketId !== ctx.room.screenShareSocketId) return;
+    io.to(targetSocketId).emit("screen-share:signal", { fromSocketId: socket.id, signal });
   });
 
   // ----- Player -----
@@ -348,6 +397,10 @@ io.on("connection", (socket) => {
     target.role = role;
     const session = ctx.room.tokens.get(target.token);
     if (session) session.role = role;
+    if (ctx.room.screenShareSocketId === target.socketId && !pode(ctx.room, target, "shareScreen")) {
+      ctx.room.screenShareSocketId = null;
+      io.to(ctx.room.id).emit("screen-share:stopped", { ownerSocketId: target.socketId });
+    }
     emitirUsuarios(ctx.room);
     ack?.({ ok: true, users: listaUsuarios(ctx.room) });
   });
@@ -389,6 +442,11 @@ io.on("connection", (socket) => {
     if (!ctx) return;
     const { room, user } = ctx;
     if (user.socketId !== socket.id) return; // já foi substituído por outra aba
+
+    if (room.screenShareSocketId === socket.id) {
+      room.screenShareSocketId = null;
+      io.to(room.id).emit("screen-share:stopped", { ownerSocketId: socket.id });
+    }
 
     room.users.delete(user.id);
 
